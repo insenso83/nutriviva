@@ -4,7 +4,7 @@ import { api, supabase } from "@/lib/api";
 const AuthCtx = createContext(null);
 export const useAuth = () => useContext(AuthCtx);
 
-const clearLocalAppData = () => {
+const clearLocalAuthKeys = () => {
   try {
     localStorage.removeItem("nv_local_auth_session");
     localStorage.removeItem("nv_local_auth_users");
@@ -24,7 +24,7 @@ const mapSessionUser = (sessionUser) => {
 };
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null); // null=checking, false=logged out
+  const [user, setUser] = useState(null); // null = controllo in corso, false = non autenticato
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -55,7 +55,7 @@ export function AuthProvider({ children }) {
           setUser(mapSessionUser(session.user));
           setReady(true);
         } else if (event === "SIGNED_OUT" || event === "USER_DELETED") {
-          clearLocalAppData();
+          clearLocalAuthKeys();
           setUser(false);
           setReady(true);
         }
@@ -122,7 +122,7 @@ export function AuthProvider({ children }) {
         console.warn("Logout warning:", err);
       }
     } finally {
-      clearLocalAppData();
+      clearLocalAuthKeys();
       setUser(false);
       setReady(true);
     }
