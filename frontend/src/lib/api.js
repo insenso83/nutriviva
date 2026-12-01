@@ -28,6 +28,7 @@ export class apiError extends Error {
 
 const LOCAL_SESSION_KEY = "nv_local_auth_session";
 const LOCAL_USERS_KEY = "nv_local_auth_users";
+const SUPABASE_STATE_TABLE = "user_app_state";
 
 const normalizeEmail = (email) => String(email || "").trim().toLowerCase();
 
@@ -130,6 +131,7 @@ const STORAGE_SUFFIXES = [
   "_favs",
   "_shopping",
   "_recipes",
+  "_eaten",
 ];
 
 const getActiveSessionUser = async ({ forceRefresh = false } = {}) => {
@@ -150,6 +152,9 @@ const getActiveSessionUser = async ({ forceRefresh = false } = {}) => {
 
   return getLocalSessionUser();
 };
+
+const isRealSupabaseUser = (user) =>
+  Boolean(user?.id && !user?.localFallback && !String(user.id).startsWith("local_"));
 
 const getStorageContexts = async () => {
   const user = await getActiveSessionUser();
@@ -210,6 +215,66 @@ const writeUserJson = ({ idPrefix, emailKey }, suffix, value) => {
       localStorage.setItem(key, serialized);
     } catch {}
   });
+};
+
+// --- 2. Sincronizzazione cross-device su Supabase ---
+const pullCloudState = async (ctx) => {
+  if (!isRealSupabaseUser(ctx?.user)) return null;
+  try {
+    const { data, error } = await supabase
+      .from(SUPABASE_STATE_TABLE)
+      .select("profile, plan, eaten_meals, updated_at")
+      .eq("user_id", ctx.user.id)
+      .maybeSingle();
+
+    if (error || !data) return null;
+
+    if (data.profile && typeof data.profile === "object") {
+      writeUserJson(ctx, "_profile", data.profile);
+    }
+    if (data.plan && typeof data.plan === "object") {
+      writeUserJson(ctx, "_plan", data.plan);
+    }
+    if (Array.isArray(data.eaten_meals)) {
+      writeUserJson(ctx, "_eaten", data.eaten_meals);
+    }
+
+    return data;
+  } catch {
+    return null;
+  }
+};
+
+const pushCloudState = async (ctx, patch = {}) => {
+  if (!isRealSupabaseUser(ctx?.user)) return;
+  try {
+    const profile =
+      patch.profile !== undefined
+        ? patch.profile
+        : readUserJson(ctx, "_profile") || undefined;
+    const plan =
+      patch.plan !== undefined
+        ? patch.plan
+        : readUserJson(ctx, "_plan") || undefined;
+    const eatenMeals =
+      patch.eaten_meals !== undefined
+        ? patch.eaten_meals
+        : Array.isArray(readUserJson(ctx, "_eaten"))
+          ? readUserJson(ctx, "_eaten")
+          : undefined;
+
+    const payload = {
+      user_id: ctx.user.id,
+      updated_at: new Date().toISOString(),
+    };
+    if (profile !== undefined) payload.profile = profile;
+    if (plan !== undefined) payload.plan = plan;
+    if (eatenMeals !== undefined) payload.eaten_meals = eatenMeals;
+
+    await supabase
+      .from(SUPABASE_STATE_TABLE)
+      .upsert(payload, { onConflict: "user_id" });
+  } catch {}
 };
 
 const clearGuestStorage = () => {
@@ -589,30 +654,32 @@ const extractSelectedDayIndices = (profile = {}) => {
   return Array.from(matchedIndices).sort((a, b) => a - b);
 };
 
-// --- Bilanciamento realistico porzioni e macro ---
+// --- 1. Calcolo realistico porzioni e macro ---
 const FOOD_PROFILES = [
-  { match: ["marmellata", "confettura", "miele", "sciroppo"], p: 0.4, c: 60, f: 0.1, defaultGrams: 25, minGrams: 10, maxGrams: 50 },
-  { match: ["burro d'arachidi", "burro arachidi", "peanut butter"], p: 25, c: 20, f: 50, defaultGrams: 15, minGrams: 5, maxGrams: 35 },
-  { match: ["olio", "evo", "burro"], p: 0, c: 0, f: 92, defaultGrams: 10, minGrams: 5, maxGrams: 25 },
-  { match: ["mandorle", "noci", "nocciole", "anacardi", "frutta secca", "pistacchi"], p: 20, c: 16, f: 54, defaultGrams: 15, minGrams: 5, maxGrams: 40 },
-  { match: ["cioccolato", "fondente", "cacao"], p: 10, c: 35, f: 42, defaultGrams: 15, minGrams: 5, maxGrams: 35 },
-  { match: ["whey", "proteine in polvere", "caseine", "proteina"], p: 78, c: 7, f: 6, defaultGrams: 30, minGrams: 15, maxGrams: 50 },
-  { match: ["albume", "albumi"], p: 11, c: 0.7, f: 0.2, defaultGrams: 200, minGrams: 80, maxGrams: 350 },
-  { match: ["uovo", "uova"], p: 12.5, c: 1, f: 10, defaultGrams: 60, minGrams: 50, maxGrams: 240 },
-  { match: ["yogurt greco", "greco"], p: 10, c: 4, f: 1, defaultGrams: 170, minGrams: 100, maxGrams: 300 },
+  { match: ["marmellata", "confettura", "miele", "sciroppo"], p: 0.4, c: 60, f: 0.1, defaultGrams: 20, minGrams: 10, maxGrams: 40 },
+  { match: ["burro d'arachidi", "burro arachidi", "peanut butter"], p: 25, c: 20, f: 50, defaultGrams: 12, minGrams: 5, maxGrams: 30 },
+  { match: ["olio", "evo", "burro"], p: 0, c: 0, f: 92, defaultGrams: 10, minGrams: 5, maxGrams: 20 },
+  { match: ["mandorle", "noci", "nocciole", "anacardi", "frutta secca", "pistacchi"], p: 20, c: 16, f: 54, defaultGrams: 12, minGrams: 5, maxGrams: 35 },
+  { match: ["cioccolato", "fondente", "cacao"], p: 10, c: 35, f: 42, defaultGrams: 12, minGrams: 5, maxGrams: 30 },
+  { match: ["whey", "proteine in polvere", "caseine", "proteina"], p: 78, c: 7, f: 6, defaultGrams: 30, minGrams: 15, maxGrams: 45 },
+  { match: ["albume", "albumi"], p: 11, c: 0.7, f: 0.2, defaultGrams: 180, minGrams: 80, maxGrams: 300 },
+  { match: ["uovo", "uova"], p: 12.5, c: 1, f: 10, defaultGrams: 50, minGrams: 50, maxGrams: 200 },
+  { match: ["yogurt greco", "greco"], p: 10, c: 4, f: 1, defaultGrams: 170, minGrams: 100, maxGrams: 250 },
   { match: ["fiocchi di latte", "quark", "ricotta", "fiocchi"], p: 11, c: 4, f: 4, defaultGrams: 150, minGrams: 80, maxGrams: 250 },
-  { match: ["mozzarella", "feta", "formaggio", "parmigiano"], p: 20, c: 2, f: 22, defaultGrams: 60, minGrams: 20, maxGrams: 150 },
-  { match: ["latte", "bevanda vegetale", "latte di mandorla"], p: 3.4, c: 4.8, f: 1.5, defaultGrams: 200, minGrams: 100, maxGrams: 350 },
-  { match: ["farina", "avena", "fiocchi d'avena", "farina d'avena"], p: 12, c: 65, f: 5, defaultGrams: 55, minGrams: 25, maxGrams: 120 },
-  { match: ["riso", "basmati", "pasta", "gnocchi", "farro", "orzo", "couscous"], p: 8, c: 72, f: 1.5, defaultGrams: 80, minGrams: 40, maxGrams: 250 },
-  { match: ["pane", "fette biscottate", "gallette", "crackers", "cereali"], p: 9, c: 65, f: 4, defaultGrams: 45, minGrams: 20, maxGrams: 120 },
-  { match: ["pollo", "tacchino", "petto di pollo", "fesa"], p: 22, c: 0, f: 2.5, defaultGrams: 150, minGrams: 80, maxGrams: 300 },
-  { match: ["manzo", "hamburger", "bovino", "vitello", "maiale"], p: 21, c: 0, f: 10, defaultGrams: 150, minGrams: 80, maxGrams: 250 },
-  { match: ["salmone", "tonno", "merluzzo", "orata", "sgombro", "pesce"], p: 21, c: 0, f: 7, defaultGrams: 150, minGrams: 80, maxGrams: 250 },
-  { match: ["fagioli", "lenticchie", "ceci", "piselli", "legumi"], p: 7, c: 18, f: 1, defaultGrams: 120, minGrams: 60, maxGrams: 250 },
-  { match: ["banana", "mela", "pera", "frutti di bosco", "fragole", "arancia", "frutta"], p: 0.7, c: 13, f: 0.3, defaultGrams: 130, minGrams: 60, maxGrams: 250 },
-  { match: ["avocado"], p: 2, c: 8, f: 15, defaultGrams: 50, minGrams: 20, maxGrams: 120 },
-  { match: ["zucchine", "spinaci", "broccoli", "carciofi", "pomodori", "cetrioli", "insalata", "verdura", "verdure"], p: 1.5, c: 4, f: 0.3, defaultGrams: 150, minGrams: 80, maxGrams: 300 },
+  { match: ["mozzarella", "feta", "formaggio", "parmigiano"], p: 20, c: 2, f: 22, defaultGrams: 60, minGrams: 20, maxGrams: 120 },
+  { match: ["latte", "bevanda vegetale", "latte di mandorla"], p: 3.4, c: 4.8, f: 1.5, defaultGrams: 200, minGrams: 100, maxGrams: 300 },
+  { match: ["gnocchi"], p: 5.5, c: 34, f: 1, defaultGrams: 200, minGrams: 100, maxGrams: 300 },
+  { match: ["farina", "avena", "fiocchi d'avena", "farina d'avena"], p: 12, c: 65, f: 5, defaultGrams: 55, minGrams: 25, maxGrams: 110 },
+  { match: ["riso", "basmati", "pasta", "farro", "orzo", "couscous"], p: 11, c: 70, f: 1.5, defaultGrams: 80, minGrams: 40, maxGrams: 180 },
+  { match: ["pane", "fette biscottate", "gallette", "crackers", "cereali"], p: 9, c: 60, f: 3.5, defaultGrams: 45, minGrams: 20, maxGrams: 100 },
+  { match: ["pollo", "tacchino", "petto di pollo", "fesa"], p: 22, c: 0, f: 2.5, defaultGrams: 150, minGrams: 80, maxGrams: 250 },
+  { match: ["manzo", "hamburger", "scottona", "bovino", "vitello", "maiale"], p: 20, c: 0, f: 9, defaultGrams: 150, minGrams: 80, maxGrams: 220 },
+  { match: ["salmone", "tonno", "merluzzo", "orata", "sgombro", "pesce"], p: 22, c: 0, f: 4, defaultGrams: 150, minGrams: 80, maxGrams: 220 },
+  { match: ["fagioli", "lenticchie", "ceci", "piselli", "legumi"], p: 7, c: 18, f: 1, defaultGrams: 120, minGrams: 60, maxGrams: 220 },
+  { match: ["pomodoro", "polpa di pomodoro", "passata"], p: 1.2, c: 3.5, f: 0.2, defaultGrams: 150, minGrams: 50, maxGrams: 300 },
+  { match: ["banana", "mela", "pera", "frutti di bosco", "fragole", "arancia", "frutta"], p: 0.6, c: 12, f: 0.3, defaultGrams: 130, minGrams: 60, maxGrams: 220 },
+  { match: ["avocado"], p: 2, c: 8, f: 15, defaultGrams: 50, minGrams: 20, maxGrams: 100 },
+  { match: ["zucchine", "spinaci", "broccoli", "carciofi", "cetrioli", "insalata", "verdura", "verdure"], p: 1.5, c: 3.5, f: 0.3, defaultGrams: 150, minGrams: 80, maxGrams: 250 },
 ];
 
 const round1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
@@ -655,6 +722,7 @@ const parseIngredientEntry = (rawEntry, scaleFactor = 1) => {
     text
       .replace(/^\d+(?:[.,]\d+)?\s*(kg|g|gr|grammi|ml|l)?\s*/i, "")
       .replace(/\s*\d+(?:[.,]\d+)?\s*(kg|g|gr|grammi|ml|l)\s*/i, " ")
+      .replace(/^(un'|una|uno|un)\s+/i, "")
       .trim() || text.trim();
 
   if (!hasExplicitQty || grams === null) {
@@ -662,9 +730,9 @@ const parseIngredientEntry = (rawEntry, scaleFactor = 1) => {
       if (/\buov[ao]\b/i.test(lower) && qtyMatch) {
         const count = Math.max(
           1,
-          Math.min(8, parseFloat(qtyMatch[1].replace(",", ".")) || 1)
+          Math.min(6, parseFloat(qtyMatch[1].replace(",", ".")) || 1)
         );
-        grams = count * 60;
+        grams = count * 50;
       } else {
         grams = profileHit.defaultGrams;
       }
@@ -679,19 +747,21 @@ const parseIngredientEntry = (rawEntry, scaleFactor = 1) => {
       ? Math.min(finalGrams, profileHit.minGrams)
       : profileHit.minGrams;
     const maxG = hasExplicitQty
-      ? Math.max(finalGrams, profileHit.maxGrams * 1.5)
+      ? Math.max(finalGrams, profileHit.maxGrams * 1.2)
       : profileHit.maxGrams;
     finalGrams = Math.max(minG, Math.min(maxG, finalGrams));
   } else if (!hasExplicitQty) {
-    finalGrams = Math.max(15, Math.min(150, finalGrams));
+    finalGrams = Math.max(15, Math.min(120, finalGrams));
   }
 
   const roundedGrams = Math.round(finalGrams);
   const formattedItem = hasExplicitQty
-    ? text.replace(/(\d+(?:[.,]\d+)?)\s*(g|gr|grammi)\b/i, (_, n) => `${n} g`)
+    ? text
+        .replace(/(\d+(?:[.,]\d+)?)\s*(g|gr|grammi)\b/i, (_, n) => `${n} g`)
+        .replace(/^(un'|una|uno|un)\s+/i, "")
     : `${roundedGrams} g ${cleanedName}`;
 
-  const per100 = profileHit || { p: 6, c: 15, f: 3 };
+  const per100 = profileHit || { p: 6, c: 12, f: 2 };
   const factor = roundedGrams / 100;
   const protein = round1(per100.p * factor);
   const carbs = round1(per100.c * factor);
@@ -797,7 +867,7 @@ const buildPlanFromProfile = (profile = {}, options = {}) => {
 
 const defaultPlan = buildPlanFromProfile({}, { seed: 0 });
 
-const updateMealInSavedPlan = (ctx, day, mealKey, nextMeal) => {
+const updateMealInSavedPlan = async (ctx, day, mealKey, nextMeal) => {
   const savedPlan = readUserJson(ctx, "_plan");
   if (!savedPlan || !Array.isArray(savedPlan.days)) return null;
 
@@ -819,6 +889,7 @@ const updateMealInSavedPlan = (ctx, day, mealKey, nextMeal) => {
 
   const updatedPlan = { ...savedPlan, days: updatedDays };
   writeUserJson(ctx, "_plan", updatedPlan);
+  await pushCloudState(ctx, { plan: updatedPlan });
   return updatedPlan;
 };
 
@@ -988,6 +1059,7 @@ export const api = {
     }
 
     const ctx = await getStorageContexts();
+    await pullCloudState(ctx);
 
     if (url.includes("/profile")) {
       const saved = readUserJson(ctx, "_profile");
@@ -1007,6 +1079,14 @@ export const api = {
         data: {
           status: "ready",
           plan: savedPlan || defaultPlan,
+        },
+      };
+    }
+    if (url.includes("/meals/eaten")) {
+      const savedEaten = readUserJson(ctx, "_eaten");
+      return {
+        data: {
+          eaten: Array.isArray(savedEaten) ? savedEaten : [],
         },
       };
     }
@@ -1042,9 +1122,6 @@ export const api = {
     if (url.includes("/favorites")) {
       const saved = readUserJson(ctx, "_favs");
       return { data: { favorites: Array.isArray(saved) ? saved : [] } };
-    }
-    if (url.includes("/meals/eaten")) {
-      return { data: { eaten: [] } };
     }
     if (url.includes("/shopping-list") || url.includes("/shopping")) {
       const saved = readUserJson(ctx, "_shopping");
@@ -1188,13 +1265,37 @@ export const api = {
       };
       writeUserJson(ctx, "_profile", updated);
 
-      const existingPlan = readUserJson(ctx, "_plan");
-      if (!existingPlan || body?.regeneratePlan === true) {
-        const generatedPlan = buildPlanFromProfile(updated, { seed: 1 });
-        writeUserJson(ctx, "_plan", generatedPlan);
+      let nextPlan = readUserJson(ctx, "_plan");
+      if (!nextPlan || body?.regeneratePlan === true) {
+        nextPlan = buildPlanFromProfile(updated, { seed: 1 });
+        writeUserJson(ctx, "_plan", nextPlan);
       }
 
+      await pushCloudState(ctx, { profile: updated, plan: nextPlan });
       return { data: updated };
+    }
+
+    if (url.includes("/meals/eaten")) {
+      const list = Array.isArray(readUserJson(ctx, "_eaten"))
+        ? readUserJson(ctx, "_eaten")
+        : [];
+      const planDay = body?.planDay;
+      const mealKey = body?.mealKey;
+      const filtered = list.filter(
+        (e) => !(e.planDay === planDay && e.mealKey === mealKey)
+      );
+      const updated = [
+        ...filtered,
+        {
+          planDay,
+          mealKey,
+          meal: body?.meal || null,
+          eatenAt: new Date().toISOString(),
+        },
+      ];
+      writeUserJson(ctx, "_eaten", updated);
+      await pushCloudState(ctx, { eaten_meals: updated });
+      return { data: { eaten: updated } };
     }
 
     if (url.includes("/plan/custom-meal")) {
@@ -1215,19 +1316,7 @@ export const api = {
         return { data: { meal: currentMeal } };
       }
 
-      const targetCalories = Number(currentMeal?.calories) || 0;
-      const soloCalc = computeMealFromItems(rawSegments, 1);
-
-      let scale = 1;
-      if (
-        targetCalories > 0 &&
-        soloCalc.calories > 0 &&
-        soloCalc.calories < targetCalories * 0.55
-      ) {
-        scale = Math.min(1.4, Math.max(0.8, targetCalories / soloCalc.calories));
-      }
-
-      const finalCalc = computeMealFromItems(rawSegments, scale);
+      const finalCalc = computeMealFromItems(rawSegments, 1);
       const parsedInputNames = rawSegments
         .map((s) => parseIngredientEntry(s, 1)?.name)
         .filter(Boolean);
@@ -1249,7 +1338,7 @@ export const api = {
           : "Pasto bilanciato con i tuoi ingredienti",
       };
 
-      updateMealInSavedPlan(ctx, day, mealKey, customMeal);
+      await updateMealInSavedPlan(ctx, day, mealKey, customMeal);
 
       return { data: { meal: customMeal } };
     }
@@ -1309,7 +1398,7 @@ export const api = {
       };
 
       if (day && mealKey) {
-        updateMealInSavedPlan(ctx, day, mealKey, alternativeMeal);
+        await updateMealInSavedPlan(ctx, day, mealKey, alternativeMeal);
       }
 
       return {
@@ -1352,6 +1441,7 @@ export const api = {
       });
       const updatedPlan = { ...savedPlan, days: updatedDays };
       writeUserJson(ctx, "_plan", updatedPlan);
+      await pushCloudState(ctx, { plan: updatedPlan });
       return {
         data: {
           day: updatedDays.find((d) => d.day === day),
@@ -1381,6 +1471,7 @@ export const api = {
       });
       const updatedPlan = { ...savedPlan, days: updatedDays };
       writeUserJson(ctx, "_plan", updatedPlan);
+      await pushCloudState(ctx, { plan: updatedPlan });
       return {
         data: {
           day: updatedDays.find((d) => d.day === day),
@@ -1389,12 +1480,8 @@ export const api = {
       };
     }
 
-    if (url.includes("/plan/generate") || url.includes("/plan")) {
-      if (body?.days) {
-        writeUserJson(ctx, "_plan", body);
-        return { data: { status: "ready", plan: body } };
-      }
-
+    // --- 3. Generazione esplicita vs salvataggio diretto su /plan ---
+    if (url.includes("/plan/generate")) {
       const savedProfile = readUserJson(ctx, "_profile") || {};
       const mergedProfile = { ...defaultProfile, ...savedProfile };
       const existingPlan = readUserJson(ctx, "_plan");
@@ -1405,7 +1492,23 @@ export const api = {
         seed: nextSeed,
       };
       writeUserJson(ctx, "_plan", generatedPlan);
+      await pushCloudState(ctx, { plan: generatedPlan });
       return { data: { status: "ready", plan: generatedPlan } };
+    }
+
+    if (url.includes("/plan")) {
+      if (body?.plan && typeof body.plan === "object") {
+        writeUserJson(ctx, "_plan", body.plan);
+        await pushCloudState(ctx, { plan: body.plan });
+        return { data: { status: "ready", plan: body.plan } };
+      }
+      if (body?.days) {
+        writeUserJson(ctx, "_plan", body);
+        await pushCloudState(ctx, { plan: body });
+        return { data: { status: "ready", plan: body } };
+      }
+      const savedPlan = readUserJson(ctx, "_plan") || defaultPlan;
+      return { data: { status: "ready", plan: savedPlan } };
     }
 
     if (url.includes("/diary")) {
@@ -1460,8 +1563,24 @@ export const api = {
     return api.post(url, body);
   },
 
-  delete: async (url) => {
+  delete: async (url, config = {}) => {
     const ctx = await getStorageContexts();
+    if (url.includes("/meals/eaten")) {
+      const planDay = config?.params?.planDay;
+      const mealKey = config?.params?.mealKey;
+      const list = Array.isArray(readUserJson(ctx, "_eaten"))
+        ? readUserJson(ctx, "_eaten")
+        : [];
+      const updated =
+        planDay && mealKey
+          ? list.filter(
+              (e) => !(e.planDay === planDay && e.mealKey === mealKey)
+            )
+          : [];
+      writeUserJson(ctx, "_eaten", updated);
+      await pushCloudState(ctx, { eaten_meals: updated });
+      return { data: { eaten: updated } };
+    }
     if (url.includes("/diary")) {
       const id = url.split("/").pop();
       const saved = readUserJson(ctx, "_diary") || [];
