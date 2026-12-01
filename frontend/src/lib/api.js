@@ -1397,7 +1397,17 @@ export const api = {
         );
       }
 
-      clearLocalSessionUser();
+      let activeSession = data.session || null;
+
+      if (!activeSession) {
+        const loginRes = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password,
+        });
+        if (!loginRes.error && loginRes.data?.session) {
+          activeSession = loginRes.data.session;
+        }
+      }
 
       const registeredUser = {
         id: data.user.id,
@@ -1409,10 +1419,16 @@ export const api = {
           "Utente",
       };
 
+      if (!activeSession) {
+        setLocalSessionUser(registeredUser);
+      } else {
+        clearLocalSessionUser();
+      }
+
       return {
         data: {
           user: registeredUser,
-          session: data.session || null,
+          session: activeSession,
         },
       };
     }
@@ -1439,8 +1455,6 @@ export const api = {
         );
       }
 
-      clearLocalSessionUser();
-
       const loggedUser = {
         id: data.user.id,
         email: data.user.email || cleanEmail,
@@ -1449,6 +1463,12 @@ export const api = {
           data.user.email?.split("@")[0] ||
           "Utente",
       };
+
+      if (!data.session) {
+        setLocalSessionUser(loggedUser);
+      } else {
+        clearLocalSessionUser();
+      }
 
       return {
         data: {
@@ -1550,7 +1570,7 @@ export const api = {
         added: [],
         note: onlyThese
           ? "Porzioni bilanciate solo con i tuoi ingredienti"
-          : "Pasto bilanciato con i tuoi ingredienti",
+          : "Pasto bilancato con i tuoi ingredienti",
       };
 
       await updateMealInSavedPlan(ctx, day, mealKey, customMeal);
