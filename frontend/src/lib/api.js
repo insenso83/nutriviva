@@ -154,7 +154,9 @@ const getActiveSessionUser = async ({ forceRefresh = false } = {}) => {
 };
 
 const isRealSupabaseUser = (user) =>
-  Boolean(user?.id && !user?.localFallback && !String(user.id).startsWith("local_"));
+  Boolean(
+    user?.id && !user?.localFallback && !String(user.id).startsWith("local_")
+  );
 
 const getStorageContexts = async () => {
   const user = await getActiveSessionUser();
@@ -217,7 +219,6 @@ const writeUserJson = ({ idPrefix, emailKey }, suffix, value) => {
   });
 };
 
-// --- 2. Sincronizzazione cross-device su Supabase ---
 const pullCloudState = async (ctx) => {
   if (!isRealSupabaseUser(ctx?.user)) return null;
   try {
@@ -522,8 +523,13 @@ const MEAL_TEMPLATES = {
       protein: 22,
       carbs: 11,
       fats: 5,
-      items: ["160 g quark magro o yogurt greco", "5 g cacao amaro", "8 g mandorle"],
-      recipe: "Mescola il quark o lo yogurt con il cacao amaro e aggiungi le mandorle.",
+      items: [
+        "160 g quark magro o yogurt greco",
+        "5 g cacao amaro",
+        "8 g mandorle",
+      ],
+      recipe:
+        "Mescola il quark o lo yogurt con il cacao amaro e aggiungi le mandorle.",
     },
     {
       key: "spuntino_prenanna",
@@ -533,7 +539,8 @@ const MEAL_TEMPLATES = {
       carbs: 10,
       fats: 8,
       items: ["140 g ricotta magra", "cannella q.b.", "10 g noci"],
-      recipe: "Lavora la ricotta con un pizzico di cannella e unisci le noci tritate.",
+      recipe:
+        "Lavora la ricotta con un pizzico di cannella e unisci le noci tritate.",
     },
   ],
 };
@@ -615,7 +622,8 @@ const extractSelectedDayIndices = (profile = {}) => {
             item.checked ??
             item.isTraining;
           if (active === false) return;
-          const label = item.day ?? item.label ?? item.name ?? item.key ?? item.id;
+          const label =
+            item.day ?? item.label ?? item.name ?? item.key ?? item.id;
           if (label !== undefined) inspectValue(label);
         }
       });
@@ -656,43 +664,300 @@ const extractSelectedDayIndices = (profile = {}) => {
 
 // --- 1. Calcolo realistico porzioni e macro ---
 const FOOD_PROFILES = [
-  { match: ["marmellata", "confettura", "miele", "sciroppo"], p: 0.4, c: 60, f: 0.1, defaultGrams: 20, minGrams: 10, maxGrams: 40 },
-  { match: ["burro d'arachidi", "burro arachidi", "peanut butter"], p: 25, c: 20, f: 50, defaultGrams: 12, minGrams: 5, maxGrams: 30 },
-  { match: ["olio", "evo", "burro"], p: 0, c: 0, f: 92, defaultGrams: 10, minGrams: 5, maxGrams: 20 },
-  { match: ["mandorle", "noci", "nocciole", "anacardi", "frutta secca", "pistacchi"], p: 20, c: 16, f: 54, defaultGrams: 12, minGrams: 5, maxGrams: 35 },
-  { match: ["cioccolato", "fondente", "cacao"], p: 10, c: 35, f: 42, defaultGrams: 12, minGrams: 5, maxGrams: 30 },
-  { match: ["whey", "proteine in polvere", "caseine", "proteina"], p: 78, c: 7, f: 6, defaultGrams: 30, minGrams: 15, maxGrams: 45 },
-  { match: ["albume", "albumi"], p: 11, c: 0.7, f: 0.2, defaultGrams: 180, minGrams: 80, maxGrams: 300 },
-  { match: ["uovo", "uova"], p: 12.5, c: 1, f: 10, defaultGrams: 50, minGrams: 50, maxGrams: 200 },
-  { match: ["yogurt greco", "greco"], p: 10, c: 4, f: 1, defaultGrams: 170, minGrams: 100, maxGrams: 250 },
-  { match: ["fiocchi di latte", "quark", "ricotta", "fiocchi"], p: 11, c: 4, f: 4, defaultGrams: 150, minGrams: 80, maxGrams: 250 },
-  { match: ["mozzarella", "feta", "formaggio", "parmigiano"], p: 20, c: 2, f: 22, defaultGrams: 60, minGrams: 20, maxGrams: 120 },
-  { match: ["latte", "bevanda vegetale", "latte di mandorla"], p: 3.4, c: 4.8, f: 1.5, defaultGrams: 200, minGrams: 100, maxGrams: 300 },
-  { match: ["gnocchi"], p: 5.5, c: 34, f: 1, defaultGrams: 200, minGrams: 100, maxGrams: 300 },
-  { match: ["farina", "avena", "fiocchi d'avena", "farina d'avena"], p: 12, c: 65, f: 5, defaultGrams: 55, minGrams: 25, maxGrams: 110 },
-  { match: ["riso", "basmati", "pasta", "farro", "orzo", "couscous"], p: 11, c: 70, f: 1.5, defaultGrams: 80, minGrams: 40, maxGrams: 180 },
-  { match: ["pane", "fette biscottate", "gallette", "crackers", "cereali"], p: 9, c: 60, f: 3.5, defaultGrams: 45, minGrams: 20, maxGrams: 100 },
-  { match: ["pollo", "tacchino", "petto di pollo", "fesa"], p: 22, c: 0, f: 2.5, defaultGrams: 150, minGrams: 80, maxGrams: 250 },
-  { match: ["manzo", "hamburger", "scottona", "bovino", "vitello", "maiale"], p: 20, c: 0, f: 9, defaultGrams: 150, minGrams: 80, maxGrams: 220 },
-  { match: ["salmone", "tonno", "merluzzo", "orata", "sgombro", "pesce"], p: 22, c: 0, f: 4, defaultGrams: 150, minGrams: 80, maxGrams: 220 },
-  { match: ["fagioli", "lenticchie", "ceci", "piselli", "legumi"], p: 7, c: 18, f: 1, defaultGrams: 120, minGrams: 60, maxGrams: 220 },
-  { match: ["pomodoro", "polpa di pomodoro", "passata"], p: 1.2, c: 3.5, f: 0.2, defaultGrams: 150, minGrams: 50, maxGrams: 300 },
-  { match: ["banana", "mela", "pera", "frutti di bosco", "fragole", "arancia", "frutta"], p: 0.6, c: 12, f: 0.3, defaultGrams: 130, minGrams: 60, maxGrams: 220 },
-  { match: ["avocado"], p: 2, c: 8, f: 15, defaultGrams: 50, minGrams: 20, maxGrams: 100 },
-  { match: ["zucchine", "spinaci", "broccoli", "carciofi", "cetrioli", "insalata", "verdura", "verdure"], p: 1.5, c: 3.5, f: 0.3, defaultGrams: 150, minGrams: 80, maxGrams: 250 },
+  {
+    match: ["creatina"],
+    p: 0,
+    c: 0,
+    f: 0,
+    defaultGrams: 5,
+    minGrams: 1,
+    maxGrams: 15,
+  },
+  {
+    match: ["marmellata", "confettura", "miele", "sciroppo"],
+    p: 0.4,
+    c: 60,
+    f: 0.1,
+    defaultGrams: 20,
+    minGrams: 10,
+    maxGrams: 40,
+  },
+  {
+    match: [
+      "burro d'arachidi",
+      "burro di arachidi",
+      "burro arachidi",
+      "peanut butter",
+      "chocobutter",
+    ],
+    p: 24,
+    c: 18,
+    f: 50,
+    defaultGrams: 12,
+    minGrams: 5,
+    maxGrams: 30,
+  },
+  {
+    match: ["olio", "evo", "burro"],
+    p: 0,
+    c: 0,
+    f: 92,
+    defaultGrams: 10,
+    minGrams: 5,
+    maxGrams: 20,
+  },
+  {
+    match: [
+      "mandorle",
+      "noci",
+      "nocciole",
+      "anacardi",
+      "frutta secca",
+      "pistacchi",
+    ],
+    p: 20,
+    c: 16,
+    f: 54,
+    defaultGrams: 12,
+    minGrams: 5,
+    maxGrams: 35,
+  },
+  {
+    match: ["cioccolato", "fondente", "cacao"],
+    p: 10,
+    c: 35,
+    f: 42,
+    defaultGrams: 12,
+    minGrams: 5,
+    maxGrams: 30,
+  },
+  {
+    match: ["whey", "proteine in polvere", "caseine", "proteina"],
+    p: 78,
+    c: 7,
+    f: 6,
+    defaultGrams: 30,
+    minGrams: 15,
+    maxGrams: 45,
+  },
+  {
+    match: ["albume", "albumi"],
+    p: 11,
+    c: 0.7,
+    f: 0.2,
+    defaultGrams: 180,
+    minGrams: 80,
+    maxGrams: 300,
+  },
+  {
+    match: ["uovo", "uova"],
+    p: 12.5,
+    c: 1,
+    f: 10,
+    defaultGrams: 50,
+    minGrams: 50,
+    maxGrams: 200,
+  },
+  {
+    match: ["yogurt greco", "greco"],
+    p: 10,
+    c: 4,
+    f: 1,
+    defaultGrams: 170,
+    minGrams: 100,
+    maxGrams: 250,
+  },
+  {
+    match: ["fiocchi di latte", "quark", "ricotta", "fiocchi"],
+    p: 11,
+    c: 4,
+    f: 4,
+    defaultGrams: 150,
+    minGrams: 80,
+    maxGrams: 250,
+  },
+  {
+    match: ["mozzarella", "feta", "formaggio", "parmigiano"],
+    p: 20,
+    c: 2,
+    f: 22,
+    defaultGrams: 60,
+    minGrams: 20,
+    maxGrams: 120,
+  },
+  {
+    match: ["latte", "bevanda vegetale", "latte di mandorla"],
+    p: 3.4,
+    c: 4.8,
+    f: 1.5,
+    defaultGrams: 200,
+    minGrams: 100,
+    maxGrams: 300,
+  },
+  {
+    match: ["gnocchi"],
+    p: 6,
+    c: 28,
+    f: 1,
+    defaultGrams: 200,
+    minGrams: 100,
+    maxGrams: 300,
+  },
+  {
+    match: ["farina", "avena", "fiocchi d'avena", "farina d'avena"],
+    p: 12,
+    c: 65,
+    f: 5,
+    defaultGrams: 55,
+    minGrams: 25,
+    maxGrams: 110,
+  },
+  {
+    match: ["riso", "basmati", "pasta", "farro", "orzo", "couscous"],
+    p: 11,
+    c: 70,
+    f: 1.5,
+    defaultGrams: 80,
+    minGrams: 40,
+    maxGrams: 180,
+  },
+  {
+    match: [
+      "pane",
+      "fette biscottate",
+      "gallette",
+      "crackers",
+      "cracker",
+      "cereali",
+    ],
+    p: 9,
+    c: 60,
+    f: 3.5,
+    defaultGrams: 45,
+    minGrams: 20,
+    maxGrams: 100,
+  },
+  {
+    match: ["pollo", "tacchino", "petto di pollo", "fesa"],
+    p: 22,
+    c: 0,
+    f: 2.5,
+    defaultGrams: 150,
+    minGrams: 80,
+    maxGrams: 250,
+  },
+  {
+    match: ["manzo", "hamburger", "scottona", "bovino", "vitello", "maiale"],
+    p: 20,
+    c: 0,
+    f: 9,
+    defaultGrams: 150,
+    minGrams: 80,
+    maxGrams: 220,
+  },
+  {
+    match: ["salmone", "tonno", "merluzzo", "orata", "sgombro", "pesce"],
+    p: 22,
+    c: 0,
+    f: 4,
+    defaultGrams: 150,
+    minGrams: 80,
+    maxGrams: 220,
+  },
+  {
+    match: ["fagioli", "lenticchie", "ceci", "piselli", "legumi"],
+    p: 7,
+    c: 16,
+    f: 1,
+    defaultGrams: 120,
+    minGrams: 60,
+    maxGrams: 220,
+  },
+  {
+    match: ["pomodoro", "polpa di pomodoro", "passata"],
+    p: 1.2,
+    c: 3.5,
+    f: 0.2,
+    defaultGrams: 150,
+    minGrams: 50,
+    maxGrams: 300,
+  },
+  {
+    match: ["zucca"],
+    p: 1.1,
+    c: 7,
+    f: 0.1,
+    defaultGrams: 150,
+    minGrams: 80,
+    maxGrams: 300,
+  },
+  {
+    match: [
+      "banana",
+      "mela",
+      "pera",
+      "frutti di bosco",
+      "fragole",
+      "arancia",
+      "frutta",
+    ],
+    p: 0.6,
+    c: 12,
+    f: 0.3,
+    defaultGrams: 130,
+    minGrams: 60,
+    maxGrams: 220,
+  },
+  {
+    match: ["avocado"],
+    p: 2,
+    c: 8,
+    f: 15,
+    defaultGrams: 50,
+    minGrams: 20,
+    maxGrams: 100,
+  },
+  {
+    match: [
+      "zucchine",
+      "spinaci",
+      "broccoli",
+      "carciofi",
+      "cetrioli",
+      "insalata",
+      "verdura",
+      "verdure",
+    ],
+    p: 1.5,
+    c: 3.5,
+    f: 0.3,
+    defaultGrams: 150,
+    minGrams: 80,
+    maxGrams: 250,
+  },
 ];
 
 const round1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
 
+const stripLeadingNoise = (str) =>
+  String(str || "")
+    .replace(
+      /^(r\s*d[ií]|di|del|della|dello|dei|degli|delle|un'|una|uno|un|il|lo|la|i|gli|le)\s+/i,
+      ""
+    )
+    .trim();
+
 const findFoodProfile = (text) => {
   const lower = String(text || "").toLowerCase();
-  return FOOD_PROFILES.find((fp) => fp.match.some((m) => lower.includes(m))) || null;
+  return (
+    FOOD_PROFILES.find((fp) => fp.match.some((m) => lower.includes(m))) || null
+  );
 };
 
 const canonicalFoodKey = (name) => {
   const prof = findFoodProfile(name);
   if (prof) return prof.match[0];
-  return String(name || "")
+  return stripLeadingNoise(name)
     .toLowerCase()
     .replace(/[^a-zàèéìòù\s]/gi, "")
     .trim();
@@ -718,12 +983,14 @@ const parseIngredientEntry = (rawEntry, scaleFactor = 1) => {
   const lower = text.toLowerCase();
   const profileHit = findFoodProfile(lower);
 
-  const cleanedName =
-    text
-      .replace(/^\d+(?:[.,]\d+)?\s*(kg|g|gr|grammi|ml|l)?\s*/i, "")
-      .replace(/\s*\d+(?:[.,]\d+)?\s*(kg|g|gr|grammi|ml|l)\s*/i, " ")
-      .replace(/^(un'|una|uno|un)\s+/i, "")
-      .trim() || text.trim();
+  let cleanedName = text
+    .replace(/^\d+(?:[.,]\d+)?\s*(kg|g|gr|grammi|ml|l)?\s*/i, "")
+    .replace(/\s*\d+(?:[.,]\d+)?\s*(kg|g|gr|grammi|ml|l)\s*/i, " ")
+    .replace(/\s+\d+(?:[.,]\d+)?\s*$/i, "")
+    .trim();
+
+  cleanedName =
+    stripLeadingNoise(cleanedName) || stripLeadingNoise(text) || text.trim();
 
   if (!hasExplicitQty || grams === null) {
     if (profileHit) {
@@ -755,11 +1022,7 @@ const parseIngredientEntry = (rawEntry, scaleFactor = 1) => {
   }
 
   const roundedGrams = Math.round(finalGrams);
-  const formattedItem = hasExplicitQty
-    ? text
-        .replace(/(\d+(?:[.,]\d+)?)\s*(g|gr|grammi)\b/i, (_, n) => `${n} g`)
-        .replace(/^(un'|una|uno|un)\s+/i, "")
-    : `${roundedGrams} g ${cleanedName}`;
+  const formattedItem = `${roundedGrams} g ${cleanedName}`;
 
   const per100 = profileHit || { p: 6, c: 12, f: 2 };
   const factor = roundedGrams / 100;
@@ -1480,7 +1743,6 @@ export const api = {
       };
     }
 
-    // --- 3. Generazione esplicita vs salvataggio diretto su /plan ---
     if (url.includes("/plan/generate")) {
       const savedProfile = readUserJson(ctx, "_profile") || {};
       const mergedProfile = { ...defaultProfile, ...savedProfile };
