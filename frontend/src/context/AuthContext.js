@@ -34,10 +34,20 @@ export function AuthProvider({ children }) {
       try {
         const { data, error } = await supabase.auth.getSession();
         if (!active) return;
+
         if (!error && data?.session?.user) {
           setUser(mapSessionUser(data.session.user));
         } else {
-          setUser(false);
+          try {
+            const meRes = await api.get("/auth/me");
+            if (active && meRes?.data?.email) {
+              setUser(meRes.data);
+            } else if (active) {
+              setUser(false);
+            }
+          } catch {
+            if (active) setUser(false);
+          }
         }
       } catch {
         if (active) setUser(false);
