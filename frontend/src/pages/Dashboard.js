@@ -1,7 +1,22 @@
 import { useEffect, useState, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { Leaf, LogOut, UtensilsCrossed, Scale, Smile, Pill, RefreshCw, CalendarDays, ShoppingCart, CookingPot, Droplet, Camera, UserCog, BarChart3 } from "lucide-react";
+import {
+  Leaf,
+  LogOut,
+  UtensilsCrossed,
+  Scale,
+  Smile,
+  Pill,
+  RefreshCw,
+  CalendarDays,
+  ShoppingCart,
+  CookingPot,
+  Droplet,
+  Camera,
+  UserCog,
+  BarChart3,
+} from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
@@ -43,63 +58,94 @@ export default function Dashboard() {
   const [lowStock, setLowStock] = useState([]);
 
   useEffect(() => {
-    api.get("/supplements/stock").then((r) => setLowStock((r.data.stock || []).filter((s) => s.low))).catch(() => {});
+    api
+      .get("/supplements/stock")
+      .then((r) => setLowStock((r.data?.stock || []).filter((s) => s.low)))
+      .catch(() => {});
   }, [profile?.supplementDetails]);
 
   const loadStatuses = useCallback(() => {
-    api.get("/checkins/weight").then((r) => setWeightStatus(r.data)).catch(() => {});
-    api.get("/checkins/mood").then((r) => setMoodStatus(r.data)).catch(() => {});
+    api
+      .get("/checkins/weight")
+      .then((r) => setWeightStatus(r.data))
+      .catch(() => {});
+    api
+      .get("/checkins/mood")
+      .then((r) => setMoodStatus(r.data))
+      .catch(() => {});
   }, []);
 
   const generate = useCallback(async () => {
     setGenerating(true);
     try {
-      await api.post("/plan/generate");
-      // poll for completion (AI generation is async to avoid proxy timeouts)
-      const started = Date.now();
-      const poll = async () => {
-        const { data } = await api.get("/plan");
-        if (data?.status === "ready" && data.plan) {
-          setPlan(data.plan);
-          setGenerating(false);
-          toast.success("Piano generato!");
-          return;
-        }
-        if (data?.status === "error") {
-          setGenerating(false);
-          toast.error("Errore nella generazione del piano. Riprova.");
-          return;
-        }
-        if (Date.now() - started > 180000) {
-          setGenerating(false);
-          toast.error("La generazione richiede troppo tempo. Riprova.");
-          return;
-        }
-        setTimeout(poll, 4000);
-      };
-      setTimeout(poll, 4000);
+      const res = await api.post("/plan/generate");
+      const generated = res?.data?.plan || res?.data;
+
+      if (generated && Array.isArray(generated.days)) {
+        setPlan(generated);
+        setGenerating(false);
+        toast.success("Piano generato!");
+        return;
+      }
+
+      const fallbackRes = await api.get("/plan");
+      const fallbackPlan = fallbackRes?.data?.plan || fallbackRes?.data;
+      if (fallbackPlan && Array.isArray(fallbackPlan.days)) {
+        setPlan(fallbackPlan);
+        setGenerating(false);
+        toast.success("Piano generato!");
+        return;
+      }
+
+      setGenerating(false);
+      toast.error("Piano non ricevuto correttamente. Riprova.");
     } catch (err) {
       setGenerating(false);
-      toast.error(err?.response?.data?.detail || err?.message || "Errore nella generazione");
+      toast.error(
+        err?.response?.data?.detail ||
+          err?.message ||
+          "Errore nella generazione"
+      );
     }
   }, []);
 
   const savePlan = useCallback(async (newPlan) => {
     setPlan(newPlan);
-    try { await api.put("/plan", { plan: newPlan }); } catch {}
+    try {
+      await api.put("/plan", { plan: newPlan });
+    } catch {}
   }, []);
 
   useEffect(() => {
-    api.get("/profile").then((r) => {
-      if (!r.data || !r.data.age) { nav("/onboarding"); return; }
-      setProfile(r.data);
-    });
-    api.get("/plan").then((r) => { if (r.data?.plan) setPlan(r.data.plan); });
+    api
+      .get("/profile")
+      .then((r) => {
+        if (!r.data || !r.data.age) {
+          nav("/onboarding");
+          return;
+        }
+        setProfile(r.data);
+      })
+      .catch(() => {});
+
+    api
+      .get("/plan")
+      .then((r) => {
+        const loadedPlan = r?.data?.plan || r?.data;
+        if (loadedPlan && Array.isArray(loadedPlan.days)) {
+          setPlan(loadedPlan);
+        }
+      })
+      .catch(() => {});
+
     loadStatuses();
   }, [nav, loadStatuses]);
 
   useEffect(() => {
-    if (sp.get("generate") === "1") { setSp({}, { replace: true }); generate(); }
+    if (sp.get("generate") === "1") {
+      setSp({}, { replace: true });
+      generate();
+    }
   }, [sp, setSp, generate]);
 
   const weightDue = weightStatus?.due;
@@ -109,32 +155,97 @@ export default function Dashboard() {
     <div className="min-h-screen bg-background">
       <header className="h-16 flex items-center gap-4 px-4 sm:px-6 border-b border-border bg-card/85 backdrop-blur-xl sticky top-0 z-20 no-print">
         <Leaf className="w-6 h-6 text-primary" />
-        <span className="font-heading text-xl font-bold text-primary hidden sm:block">NutriViva</span>
+        <span className="font-heading text-xl font-bold text-primary hidden sm:block">
+          NutriViva
+        </span>
         <div className="ml-auto flex items-center gap-2">
-          <Button data-testid="btn-generate-plan" onClick={generate} disabled={generating}
-            className="rounded-full bg-accent text-accent-foreground hover:bg-accent/90">
-            <RefreshCw className={`w-4 h-4 mr-1.5 ${generating ? "animate-spin" : ""}`} />
+          <Button
+            data-testid="btn-generate-plan"
+            onClick={generate}
+            disabled={generating}
+            className="rounded-full bg-accent text-accent-foreground hover:bg-accent/90"
+          >
+            <RefreshCw
+              className={`w-4 h-4 mr-1.5 ${generating ? "animate-spin" : ""}`}
+            />
             {generating ? "Genero…" : "Nuovo Piano"}
           </Button>
-          <span className="text-sm text-muted-foreground hidden md:block">{user?.name || user?.email}</span>
-          <Button variant="ghost" size="icon" data-testid="btn-logout" onClick={() => { logout(); nav("/login"); }}>
+          <span className="text-sm text-muted-foreground hidden md:block">
+            {user?.name || user?.email}
+          </span>
+          <Button
+            variant="ghost"
+            size="icon"
+            data-testid="btn-logout"
+            onClick={async () => {
+              await logout();
+              nav("/login");
+            }}
+          >
             <LogOut className="w-5 h-5" />
           </Button>
         </div>
       </header>
 
       {profile && !profile.dietActive && (
-        <div className="bg-[#eaf5ef] border-b border-[#1b6b3e]/30 px-4 sm:px-6 py-2.5 text-sm text-[#1b6b3e] no-print" data-testid="banner-diet-inactive">
-          <button className="font-semibold underline" onClick={() => setTab("calendar")}>▶️ La dieta non è ancora attiva: scegli quando iniziare (oggi o una data futura)</button>
+        <div
+          className="bg-[#eaf5ef] border-b border-[#1b6b3e]/30 px-4 sm:px-6 py-2.5 text-sm text-[#1b6b3e] no-print"
+          data-testid="banner-diet-inactive"
+        >
+          <button
+            className="font-semibold underline"
+            onClick={() => setTab("calendar")}
+          >
+            ▶️ La dieta non è ancora attiva: scegli quando iniziare (oggi o una
+            data futura)
+          </button>
         </div>
       )}
-      {(weightDue || moodDue || lowStock.length > 0 || new Date().getDay() === 0) && (
-        <div className="bg-destructive/10 border-b border-destructive/30 px-4 sm:px-6 py-2.5 text-sm text-destructive flex flex-wrap gap-x-6 gap-y-1 no-print"
-          data-testid="checkin-banner">
-          {lowStock.length > 0 && <button data-testid="banner-low-stock" className="font-semibold underline" onClick={() => setTab("supplements")}>💊 In esaurimento: {lowStock.map((s) => `${s.brand || s.id} (${s.daysLeft} gg)`).join(", ")}</button>}
-          {new Date().getDay() === 0 && <button data-testid="banner-weekly-summary" className="font-semibold underline text-primary" onClick={() => setTab("summary")}>📊 È domenica: guarda il tuo riepilogo settimanale</button>}
-          {weightDue && <button className="font-semibold underline" onClick={() => setTab("weight")}>⚖️ Aggiornamento peso richiesto (ogni 4 giorni)</button>}
-          {moodDue && <button className="font-semibold underline" onClick={() => setTab("mood")}>🙂 Check umore richiesto (ogni 5 giorni)</button>}
+      {(weightDue ||
+        moodDue ||
+        lowStock.length > 0 ||
+        new Date().getDay() === 0) && (
+        <div
+          className="bg-destructive/10 border-b border-destructive/30 px-4 sm:px-6 py-2.5 text-sm text-destructive flex flex-wrap gap-x-6 gap-y-1 no-print"
+          data-testid="checkin-banner"
+        >
+          {lowStock.length > 0 && (
+            <button
+              data-testid="banner-low-stock"
+              className="font-semibold underline"
+              onClick={() => setTab("supplements")}
+            >
+              💊 In esaurimento:{" "}
+              {lowStock
+                .map((s) => `${s.brand || s.id} (${s.daysLeft} gg)`)
+                .join(", ")}
+            </button>
+          )}
+          {new Date().getDay() === 0 && (
+            <button
+              data-testid="banner-weekly-summary"
+              className="font-semibold underline text-primary"
+              onClick={() => setTab("summary")}
+            >
+              📊 È domenica: guarda il tuo riepilogo settimanale
+            </button>
+          )}
+          {weightDue && (
+            <button
+              className="font-semibold underline"
+              onClick={() => setTab("weight")}
+            >
+              ⚖️ Aggiornamento peso richiesto (ogni 4 giorni)
+            </button>
+          )}
+          {moodDue && (
+            <button
+              className="font-semibold underline"
+              onClick={() => setTab("mood")}
+            >
+              🙂 Check umore richiesto (ogni 5 giorni)
+            </button>
+          )}
         </div>
       )}
 
@@ -142,29 +253,73 @@ export default function Dashboard() {
         {TABS.map((t) => {
           const Icon = t.icon;
           const active = tab === t.id;
-          const badge = (t.id === "weight" && weightDue) || (t.id === "mood" && moodDue);
+          const badge =
+            (t.id === "weight" && weightDue) || (t.id === "mood" && moodDue);
           return (
-            <button key={t.id} data-testid={`tab-${t.id}`} onClick={() => setTab(t.id)}
-              className={`relative flex items-center gap-2 px-4 py-3.5 text-sm font-medium whitespace-nowrap border-b-2 transition-all ${active ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-primary"}`}>
-              <Icon className="w-4 h-4" />{t.label}
-              {badge && <span className="w-2 h-2 rounded-full bg-destructive" />}
+            <button
+              key={t.id}
+              data-testid={`tab-${t.id}`}
+              onClick={() => setTab(t.id)}
+              className={`relative flex items-center gap-2 px-4 py-3.5 text-sm font-medium whitespace-nowrap border-b-2 transition-all ${
+                active
+                  ? "border-primary text-primary"
+                  : "border-transparent text-muted-foreground hover:text-primary"
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              {t.label}
+              {badge && (
+                <span className="w-2 h-2 rounded-full bg-destructive" />
+              )}
             </button>
           );
         })}
       </nav>
 
       <main className="max-w-7xl mx-auto p-4 sm:p-6 animate-fade-up" key={tab}>
-        {tab === "plan" && <MealPlanViewer plan={plan} profile={profile} generating={generating} onGenerate={generate} onSavePlan={savePlan} />}
+        {tab === "plan" && (
+          <MealPlanViewer
+            plan={plan}
+            profile={profile}
+            generating={generating}
+            onGenerate={generate}
+            onSavePlan={savePlan}
+          />
+        )}
         {tab === "summary" && <SummaryPanel />}
-        {tab === "shopping" && <ShoppingListPanel profile={profile} onProfile={setProfile} />}
+        {tab === "shopping" && (
+          <ShoppingListPanel profile={profile} onProfile={setProfile} />
+        )}
         {tab === "recipes" && <RecipesPanel />}
-        {tab === "profile" && profile && <ProfilePanel profile={profile} onSaved={(pr) => { setProfile(pr); loadStatuses(); }} />}
+        {tab === "profile" && profile && (
+          <ProfilePanel
+            profile={profile}
+            onSaved={(pr) => {
+              setProfile(pr);
+              loadStatuses();
+            }}
+          />
+        )}
         {tab === "photo" && <PhotoPanel />}
         {tab === "water" && <WaterPanel />}
-        {tab === "weight" && <CheckinsPanel type="weight" status={weightStatus} onDone={loadStatuses} profile={profile} onProfile={setProfile} />}
-        {tab === "mood" && <CheckinsPanel type="mood" status={moodStatus} onDone={loadStatuses} />}
-        {tab === "supplements" && <SupplementsPanel profile={profile} onProfile={setProfile} />}
-        {tab === "calendar" && <CalendarCard profile={profile} onChanged={(pr) => setProfile(pr)} />}
+        {tab === "weight" && (
+          <CheckinsPanel
+            type="weight"
+            status={weightStatus}
+            onDone={loadStatuses}
+            profile={profile}
+            onProfile={setProfile}
+          />
+        )}
+        {tab === "mood" && (
+          <CheckinsPanel type="mood" status={moodStatus} onDone={loadStatuses} />
+        )}
+        {tab === "supplements" && (
+          <SupplementsPanel profile={profile} onProfile={setProfile} />
+        )}
+        {tab === "calendar" && (
+          <CalendarCard profile={profile} onChanged={(pr) => setProfile(pr)} />
+        )}
       </main>
     </div>
   );
