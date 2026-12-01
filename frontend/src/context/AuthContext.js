@@ -7,6 +7,7 @@ export const useAuth = () => useContext(AuthCtx);
 const clearLocalAppData = () => {
   try {
     localStorage.removeItem("nv_local_auth_session");
+    localStorage.removeItem("nv_local_auth_users");
   } catch {}
 };
 
@@ -29,17 +30,23 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     let active = true;
 
-    api
-      .get("/auth/me")
-      .then((r) => {
-        if (active) setUser(r.data);
-      })
-      .catch(() => {
+    const initAuth = async () => {
+      try {
+        const { data, error } = await supabase.auth.getSession();
+        if (!active) return;
+        if (!error && data?.session?.user) {
+          setUser(mapSessionUser(data.session.user));
+        } else {
+          setUser(false);
+        }
+      } catch {
         if (active) setUser(false);
-      })
-      .finally(() => {
+      } finally {
         if (active) setReady(true);
-      });
+      }
+    };
+
+    initAuth();
 
     const { data: listener } = supabase.auth.onAuthStateChange(
       (event, session) => {
@@ -47,7 +54,7 @@ export function AuthProvider({ children }) {
         if (session?.user) {
           setUser(mapSessionUser(session.user));
           setReady(true);
-        } else if (event === "SIGNED_OUT") {
+        } else if (event === "SIGNED_OUT" || event === "USER_DELETED") {
           clearLocalAppData();
           setUser(false);
           setReady(true);
@@ -67,10 +74,16 @@ export function AuthProvider({ children }) {
       setUser({
         id: authUser.id,
         email: authUser.email,
-        name: authUser.name || authUser.email?.split("@")[0] || "Utente",
+        name:
+          authUser.name ||
+          authUser.user_metadata?.name ||
+          authUser.email?.split("@")[0] ||
+          "Utente",
       });
+      setReady(true);
     } else {
       setUser(false);
+      setReady(true);
     }
   };
 
@@ -81,6 +94,7 @@ export function AuthProvider({ children }) {
       password,
     });
     afterAuth(data);
+    return data;
   };
 
   const register = async (name, email, password) => {
@@ -96,6 +110,7 @@ export function AuthProvider({ children }) {
       throw new Error("Registrazione non completata su Supabase");
     }
     afterAuth(authUser);
+    return data;
   };
 
   const logout = async () => {
@@ -109,6 +124,7 @@ export function AuthProvider({ children }) {
     } finally {
       clearLocalAppData();
       setUser(false);
+      setReady(true);
     }
   };
 
