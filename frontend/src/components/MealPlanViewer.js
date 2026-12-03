@@ -15,6 +15,17 @@ const LS_MEALS = "nv_meal_reminders";
 
 const mealName = (k) => MEALS.find((m) => m.key === k)?.name || k;
 
+const getMealCalories = (meal) => {
+  if (!meal || meal.libero) return 0;
+  const p = Number(meal.protein) || 0;
+  const c = Number(meal.carbs) || 0;
+  const f = Number(meal.fats) || 0;
+  if (p > 0 || c > 0 || f > 0) {
+    return Math.round(p * 4 + c * 4 + f * 9);
+  }
+  return Number(meal.calories) || 0;
+};
+
 const TabBtn = ({ active, children, onClick, testid }) => (
   <button
     data-testid={testid}
@@ -53,7 +64,7 @@ function MealCard({
   const alt = alts[id];
   const shown = alt || meal;
   const isEaten = !!eaten[id];
-  const shownCalories = shown?.calories ?? 0;
+  const shownCalories = getMealCalories(shown);
 
   return (
     <div
@@ -312,6 +323,7 @@ export default function MealPlanViewer({ plan, profile, generating, onGenerate, 
 
   useEffect(() => {
     setData(plan);
+    setAlts({});
   }, [plan]);
 
   useEffect(() => {
@@ -364,6 +376,23 @@ export default function MealPlanViewer({ plan, profile, generating, onGenerate, 
 
   const safeDayIdx = Math.min(Math.max(dayIdx, 0), data.days.length - 1);
   const currentDay = data.days[safeDayIdx];
+
+  const computeDayTotal = (dayObj, altsMap = alts) => {
+    if (!dayObj || !Array.isArray(dayObj.meals)) return 0;
+    return dayObj.meals.reduce((sum, m) => {
+      const altMeal = altsMap?.[`${dayObj.day}-${m.key}`];
+      return sum + getMealCalories(altMeal || m);
+    }, 0);
+  };
+
+  const currentDayTotal = computeDayTotal(currentDay, alts);
+
+  const avgDailyCalories =
+    data.days.length > 0
+      ? Math.round(
+          data.days.reduce((sum, d) => sum + computeDayTotal(d, alts), 0) / data.days.length
+        )
+      : data.dailyCalories || 0;
 
   const skipTraining = async (day) => {
     setRestLoading(true);
@@ -451,29 +480,24 @@ export default function MealPlanViewer({ plan, profile, generating, onGenerate, 
         ...meal,
         ...mealPayload,
         key: mealPayload.key || meal.key,
-        calories: mealPayload.calories ?? meal?.calories ?? 0,
+        calories: getMealCalories({ ...meal, ...mealPayload }),
         custom: true,
       };
 
       const id = `${day}-${meal.key}`;
-      setAlts((prev) => {
-        const next = { ...prev };
-        delete next[id];
-        return next;
+      const nextAlts = { ...alts };
+      delete nextAlts[id];
+      setAlts(nextAlts);
+
+      const days = data.days.map((d) => {
+        if (d.day !== day) return d;
+        const updatedMeals = (d.meals || []).map((m) => (m.key === meal.key ? updatedMeal : m));
+        return {
+          ...d,
+          meals: updatedMeals,
+          totalCalories: computeDayTotal({ ...d, meals: updatedMeals }, nextAlts),
+        };
       });
-
-      const oldMealCalories = meal?.calories ?? 0;
-      const newMealCalories = updatedMeal.calories ?? 0;
-
-      const days = data.days.map((d) =>
-        d.day !== day
-          ? d
-          : {
-              ...d,
-              meals: (d.meals || []).map((m) => (m.key === meal.key ? updatedMeal : m)),
-              totalCalories: (d.totalCalories ?? 0) - oldMealCalories + newMealCalories,
-            }
-      );
 
       const newPlan = { ...data, days };
       setData(newPlan);
@@ -545,9 +569,9 @@ export default function MealPlanViewer({ plan, profile, generating, onGenerate, 
     const days = data.days.map((d) => ({ ...d }));
     const a = days[safeDayIdx];
     const b = days[to];
-    const tmp = { meals: a.meals, totalCalories: a.totalCalories };
+    const tmp = { meals: a.meals, totalCalories: computeDayTotal(a, alts) };
     a.meals = b.meals;
-    a.totalCalories = b.totalCalories;
+    a.totalCalories = computeDayTotal(b, alts);
     b.meals = tmp.meals;
     b.totalCalories = tmp.totalCalories;
     const newPlan = { ...data, days };
@@ -585,8 +609,8 @@ export default function MealPlanViewer({ plan, profile, generating, onGenerate, 
         <div>
           <h2 className="font-heading text-2xl font-bold text-primary">Piano di {profile?.dietType}</h2>
           {data.notes && <p className="text-sm text-muted-foreground mt-1 max-w-2xl">{data.notes}</p>}
-          {data.dailyCalories && (
-            <p className="text-sm text-primary font-medium mt-1">≈ {data.dailyCalories} kcal / giorno</p>
+          {avgDailyCalories > 0 && (
+            <p className="text-sm text-primary font-medium mt-1">≈ {avgDailyCalories} kcal / giorno</p>
           )}
         </div>
         <div className="flex items-center gap-2 no-print">
@@ -658,13 +682,13 @@ export default function MealPlanViewer({ plan, profile, generating, onGenerate, 
               </span>
             )}
             <span className="text-muted-foreground">
-              Totale: <strong className="text-primary">{currentDay?.totalCalories ?? 0} kcal</strong>
+              Totale: <strong className="text-primary">{currentDayTotal} kcal</strong>
             </span>
             {bk > 0 && (
               <span className="text-muted-foreground">
                 · da prodotti di marca:{" "}
                 <strong className="text-primary">
-                  {bk} kcal ({Math.round((bk / (currentDay?.totalCalories || 1)) * 100)}%)
+                  {bk} kcal ({Math.round((bk / (currentDayTotal || 1)) * 100)}%)
                 </strong>
               </span>
             )}
@@ -782,13 +806,12 @@ export default function MealPlanViewer({ plan, profile, generating, onGenerate, 
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {currentDay?.meals?.map((meal, i) => {
-              const cardId = `${currentDay.day}-${meal.key}`;
               return (
                 <MealCard
                   key={meal.key || i}
                   day={currentDay.day}
                   meal={meal}
-                  dayTotal={currentDay.totalCalories}
+                  dayTotal={currentDayTotal}
                   alts={alts}
                   eaten={eaten}
                   favs={favs}
@@ -817,34 +840,40 @@ export default function MealPlanViewer({ plan, profile, generating, onGenerate, 
         </>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          {data.days.map((d, i) => (
-            <div key={i} className="rounded-xl border border-border bg-secondary/40 p-3">
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="font-heading font-bold text-primary">
-                  {d.day}{" "}
-                  {d.dayType && <span className="text-xs">{d.dayType === "allenamento" ? "🏋️" : "😴"}</span>}
-                </h3>
-                <span className="text-xs font-mono text-muted-foreground">{d.totalCalories ?? 0} kcal</span>
-              </div>
-              <div className="space-y-2">
-                {d.meals?.map((meal, j) => (
-                  <div key={meal.key || j} className="bg-card rounded-lg p-2.5 border border-border">
-                    <div className="text-[11px] font-mono uppercase text-muted-foreground">
-                      {mealName(meal.key)}
-                    </div>
-                    <div className="text-sm font-medium text-primary">
-                      {meal.libero ? "🎉 Libero" : meal.title || mealName(meal.key)}
-                    </div>
-                    {!meal.libero && (
-                      <div className="text-xs text-muted-foreground">
-                        {meal.calories ?? 0} kcal · P{meal.protein ?? 0} C{meal.carbs ?? 0} G{meal.fats ?? 0}
+          {data.days.map((d, i) => {
+            const dayTot = computeDayTotal(d, alts);
+            return (
+              <div key={i} className="rounded-xl border border-border bg-secondary/40 p-3">
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className="font-heading font-bold text-primary">
+                    {d.day}{" "}
+                    {d.dayType && <span className="text-xs">{d.dayType === "allenamento" ? "🏋️" : "😴"}</span>}
+                  </h3>
+                  <span className="text-xs font-mono text-muted-foreground">{dayTot} kcal</span>
+                </div>
+                <div className="space-y-2">
+                  {d.meals?.map((meal, j) => {
+                    const mKcal = getMealCalories(meal);
+                    return (
+                      <div key={meal.key || j} className="bg-card rounded-lg p-2.5 border border-border">
+                        <div className="text-[11px] font-mono uppercase text-muted-foreground">
+                          {mealName(meal.key)}
+                        </div>
+                        <div className="text-sm font-medium text-primary">
+                          {meal.libero ? "🎉 Libero" : meal.title || mealName(meal.key)}
+                        </div>
+                        {!meal.libero && (
+                          <div className="text-xs text-muted-foreground">
+                            {mKcal} kcal · P{meal.protein ?? 0} C{meal.carbs ?? 0} G{meal.fats ?? 0}
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                ))}
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
