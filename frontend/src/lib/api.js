@@ -328,8 +328,8 @@ const calcKcalFromMacros = (protein, carbs, fats) =>
       (Number(fats) || 0) * 9
   );
 
-const cleanTypos = (str) =>
-  String(str || "")
+const cleanTypos = (str) => {
+  const cleaned = String(str || "")
     .replace(/\byougurt\b/gi, (m) =>
       m[0] === m[0].toUpperCase() ? "Yogurt" : "yogurt"
     )
@@ -340,8 +340,15 @@ const cleanTypos = (str) =>
     .replace(/\binalate\b/gi, (m) =>
       m[0] === m[0].toUpperCase() ? "Insalate" : "insalate"
     )
+    .replace(/\bdi['’]\s*/gi, "")
+    .replace(/\bd[ií]\s+(?=[a-zàèéìòù])/gi, "")
+    .replace(/\s*,\s*,+/g, ", ")
     .replace(/\s+/g, " ")
     .trim();
+
+  if (!cleaned) return "";
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+};
 
 const FOOD_PROFILES = [
   {
@@ -763,10 +770,20 @@ const FOOD_PROFILES = [
 const stripLeadingNoise = (str) =>
   String(str || "")
     .replace(
-      /^(r\s*d[ií]|di|del|della|dello|dei|degli|delle|un'|una|uno|un|il|lo|la|i|gli|le)\s+/i,
+      /^(r\s*d[ií'’]|di['’]?|del|della|dello|dei|degli|delle|un'|una|uno|un|il|lo|la|i|gli|le)\s+/i,
       ""
     )
     .trim();
+
+const formatIngredientLabel = (str) => {
+  const s = stripLeadingNoise(cleanTypos(str))
+    .replace(/\bdi['’]\s*/gi, "")
+    .replace(/\bd[ií]\s+(?=[a-zàèéìòù])/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!s) return "";
+  return s.charAt(0).toLowerCase() + s.slice(1);
+};
 
 const findFoodProfile = (text) => {
   const lower = cleanTypos(text).toLowerCase();
@@ -778,7 +795,7 @@ const findFoodProfile = (text) => {
 const canonicalFoodKey = (name) => {
   const prof = findFoodProfile(name);
   if (prof) return prof.match[0];
-  return stripLeadingNoise(cleanTypos(name))
+  return formatIngredientLabel(name)
     .toLowerCase()
     .replace(/[^a-zàèéìòù\s]/gi, "")
     .trim();
@@ -825,9 +842,7 @@ const parseIngredientEntry = (rawEntry, scaleFactor = 1) => {
     .replace(/\s+\d+(?:[.,]\d+)?\s*$/i, "")
     .trim();
 
-  cleanedName = cleanTypos(
-    stripLeadingNoise(cleanedName) || stripLeadingNoise(text) || text.trim()
-  );
+  cleanedName = formatIngredientLabel(cleanedName || text);
 
   if (grams === null) {
     grams = profileHit ? profileHit.defaultGrams : 100;
@@ -901,7 +916,10 @@ const normalizeMealTotals = (meal = {}) => {
   const cleanTitle = meal.title ? cleanTypos(meal.title) : meal.title;
   const cleanRecipe = meal.recipe ? cleanTypos(meal.recipe) : meal.recipe;
   const cleanItems = Array.isArray(meal.items)
-    ? meal.items.map((it) => cleanTypos(it))
+    ? meal.items.map((it) => {
+        const parsed = parseIngredientEntry(it, 1);
+        return parsed ? parsed.formattedItem : cleanTypos(it);
+      })
     : meal.items;
 
   if (Array.isArray(cleanItems) && cleanItems.length > 0 && !meal.eatOut) {
@@ -1222,13 +1240,16 @@ const normalizePlanObj = (planObj = {}) => {
   const days = Array.isArray(planObj.days)
     ? planObj.days.map(normalizeDayObj)
     : [];
+  const validTotals = days
+    .map((d) => Number(d.totalCalories) || 0)
+    .filter((tot) => tot > 0 && tot <= 5500);
+
   const avgDailyCalories =
-    days.length > 0
-      ? Math.round(
-          days.reduce((sum, d) => sum + (Number(d.totalCalories) || 0), 0) /
-            days.length
-        )
-      : Number(planObj.dailyCalories) || 2350;
+    validTotals.length > 0
+      ? Math.round(validTotals.reduce((sum, n) => sum + n, 0) / validTotals.length)
+      : Number(planObj.dailyCalories) > 0 && Number(planObj.dailyCalories) <= 5500
+        ? Number(planObj.dailyCalories)
+        : 2350;
 
   return {
     ...planObj,
@@ -1280,11 +1301,14 @@ const buildPlanFromProfile = (profile = {}, options = {}) => {
     });
   });
 
+  const validTotals = days
+    .map((d) => Number(d.totalCalories) || 0)
+    .filter((tot) => tot > 0 && tot <= 5500);
+
   const avgDailyCalories =
-    Math.round(
-      days.reduce((sum, d) => sum + (Number(d.totalCalories) || 0), 0) /
-        days.length
-    ) || 2350;
+    validTotals.length > 0
+      ? Math.round(validTotals.reduce((sum, n) => sum + n, 0) / validTotals.length)
+      : 2350;
 
   return {
     notes: `Piano settimanale basato sulla dieta (${dietLabel}) e sui giorni di attività.`,
@@ -1724,13 +1748,15 @@ export const api = {
       const customMeal = normalizeMealTotals({
         ...currentMeal,
         key: mealKey || currentMeal.key,
-        title: `Pasto con ${parsedInputNames.join(", ")}`,
+        title: cleanTypos(`Pasto con ${parsedInputNames.join(", ")}`),
         items: finalCalc.formattedItems,
         calories: finalCalc.calories,
         protein: finalCalc.protein,
         carbs: finalCalc.carbs,
         fats: finalCalc.fats,
-        recipe: `Prepara il pasto usando: ${finalCalc.formattedItems.join(", ")}.`,
+        recipe: cleanTypos(
+          `Prepara il pasto usando: ${finalCalc.formattedItems.join(", ")}.`
+        ),
         custom: true,
         added: [],
         note: onlyThese
