@@ -334,10 +334,15 @@ const cleanTypos = (str) =>
       m[0] === m[0].toUpperCase() ? "Yogurt" : "yogurt"
     )
     .replace(/\bcaff[eè]\s+liquido\b/gi, "caffè liquido")
+    .replace(/\binalata\b/gi, (m) =>
+      m[0] === m[0].toUpperCase() ? "Insalata" : "insalata"
+    )
+    .replace(/\binalate\b/gi, (m) =>
+      m[0] === m[0].toUpperCase() ? "Insalate" : "insalate"
+    )
     .replace(/\s+/g, " ")
     .trim();
 
-// Profili nutrizionali per 100 g (ordinati dal più specifico al più generico)
 const FOOD_PROFILES = [
   {
     match: ["creatina"],
