@@ -319,20 +319,558 @@ const defaultProfile = {
   onboarding_completed: false,
 };
 
+const round1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
+
+const calcKcalFromMacros = (protein, carbs, fats) =>
+  Math.round(
+    (Number(protein) || 0) * 4 +
+      (Number(carbs) || 0) * 4 +
+      (Number(fats) || 0) * 9
+  );
+
+// Profili nutrizionali per 100 g (ordinate dal più specifico al più generico)
+const FOOD_PROFILES = [
+  {
+    match: ["creatina"],
+    p: 0,
+    c: 0,
+    f: 0,
+    defaultGrams: 5,
+    unitGrams: 5,
+    minGrams: 1,
+    maxGrams: 15,
+  },
+  {
+    match: ["caffè liquido", "caffe liquido", "caffè", "caffe"],
+    p: 0.2,
+    c: 0.4,
+    f: 0,
+    defaultGrams: 50,
+    unitGrams: 50,
+    minGrams: 20,
+    maxGrams: 250,
+  },
+  {
+    match: ["barretta proteica", "barretta"],
+    p: 32,
+    c: 36,
+    f: 12,
+    defaultGrams: 55,
+    unitGrams: 55,
+    minGrams: 30,
+    maxGrams: 100,
+  },
+  {
+    match: ["marmellata light", "confettura light"],
+    p: 0.3,
+    c: 28,
+    f: 0.1,
+    defaultGrams: 20,
+    unitGrams: 20,
+    minGrams: 10,
+    maxGrams: 50,
+  },
+  {
+    match: ["marmellata", "confettura", "miele", "sciroppo"],
+    p: 0.4,
+    c: 62,
+    f: 0.1,
+    defaultGrams: 20,
+    unitGrams: 20,
+    minGrams: 10,
+    maxGrams: 50,
+  },
+  {
+    match: ["chocobutter", "ciocobutter"],
+    p: 16,
+    c: 24,
+    f: 44,
+    defaultGrams: 15,
+    unitGrams: 15,
+    minGrams: 5,
+    maxGrams: 40,
+  },
+  {
+    match: [
+      "burro d'arachidi",
+      "burro di arachidi",
+      "burro arachidi",
+      "peanut butter",
+    ],
+    p: 25,
+    c: 14,
+    f: 50,
+    defaultGrams: 15,
+    unitGrams: 15,
+    minGrams: 5,
+    maxGrams: 40,
+  },
+  {
+    match: ["olio extravergine", "olio evo", "olio", "burro"],
+    p: 0,
+    c: 0,
+    f: 99.9,
+    defaultGrams: 10,
+    unitGrams: 10,
+    minGrams: 3,
+    maxGrams: 30,
+  },
+  {
+    match: [
+      "mandorle",
+      "noci",
+      "nocciole",
+      "anacardi",
+      "frutta secca",
+      "pistacchi",
+    ],
+    p: 21,
+    c: 12,
+    f: 54,
+    defaultGrams: 15,
+    unitGrams: 15,
+    minGrams: 5,
+    maxGrams: 45,
+  },
+  {
+    match: ["cacao in polvere", "cacao amaro", "cacao", "cioccolato fondente", "cioccolato"],
+    p: 18,
+    c: 18,
+    f: 24,
+    defaultGrams: 10,
+    unitGrams: 10,
+    minGrams: 3,
+    maxGrams: 40,
+  },
+  {
+    match: ["whey isolate", "whey", "proteine in polvere", "caseine", "proteina"],
+    p: 78,
+    c: 7,
+    f: 6,
+    defaultGrams: 30,
+    unitGrams: 30,
+    minGrams: 15,
+    maxGrams: 50,
+  },
+  {
+    match: ["albume", "albumi"],
+    p: 11,
+    c: 0.7,
+    f: 0.2,
+    defaultGrams: 200,
+    unitGrams: 35,
+    minGrams: 50,
+    maxGrams: 400,
+  },
+  {
+    match: ["uova medie", "uovo medio", "uovo", "uova"],
+    p: 12.5,
+    c: 1,
+    f: 10,
+    defaultGrams: 100,
+    unitGrams: 50,
+    minGrams: 40,
+    maxGrams: 300,
+  },
+  {
+    match: [
+      "yogurt greco 0%",
+      "yogurt greco",
+      "yougurt greco 0%",
+      "yougurt greco",
+      "yougurt",
+      "yogurt",
+    ],
+    p: 10.3,
+    c: 3.6,
+    f: 0.2,
+    defaultGrams: 170,
+    unitGrams: 170,
+    minGrams: 80,
+    maxGrams: 350,
+  },
+  {
+    match: ["fiocchi di latte", "quark", "ricotta", "fiocchi"],
+    p: 11,
+    c: 4,
+    f: 4,
+    defaultGrams: 150,
+    unitGrams: 150,
+    minGrams: 80,
+    maxGrams: 300,
+  },
+  {
+    match: ["mozzarella", "feta", "formaggio", "parmigiano"],
+    p: 20,
+    c: 2,
+    f: 22,
+    defaultGrams: 70,
+    unitGrams: 70,
+    minGrams: 20,
+    maxGrams: 150,
+  },
+  {
+    match: ["latte scremato", "latte", "bevanda vegetale", "latte di mandorla"],
+    p: 3.4,
+    c: 4.8,
+    f: 1.5,
+    defaultGrams: 200,
+    unitGrams: 200,
+    minGrams: 100,
+    maxGrams: 400,
+  },
+  {
+    match: ["gnocchi"],
+    p: 6,
+    c: 34,
+    f: 0.8,
+    defaultGrams: 200,
+    unitGrams: 200,
+    minGrams: 100,
+    maxGrams: 350,
+  },
+  {
+    match: ["fiocchi d'avena", "farina d'avena", "avena", "farina"],
+    p: 13,
+    c: 60,
+    f: 7,
+    defaultGrams: 60,
+    unitGrams: 60,
+    minGrams: 25,
+    maxGrams: 130,
+  },
+  {
+    match: ["riso basmati", "riso", "pasta integrale", "pasta", "farro", "orzo", "couscous"],
+    p: 12,
+    c: 72,
+    f: 1.5,
+    defaultGrams: 90,
+    unitGrams: 90,
+    minGrams: 40,
+    maxGrams: 200,
+  },
+  {
+    match: ["biscotti gran cereali", "gran cereale", "gran cereali", "biscotti", "biscotto"],
+    p: 9.5,
+    c: 64,
+    f: 15.5,
+    defaultGrams: 36,
+    unitGrams: 12,
+    minGrams: 12,
+    maxGrams: 100,
+  },
+  {
+    match: [
+      "pane integrale",
+      "pane",
+      "fette biscottate",
+      "gallette di riso",
+      "gallette",
+      "crackers",
+      "cracker",
+      "cereali",
+    ],
+    p: 9.5,
+    c: 58,
+    f: 4,
+    defaultGrams: 50,
+    unitGrams: 25,
+    minGrams: 20,
+    maxGrams: 120,
+  },
+  {
+    match: ["petto di pollo", "fesa di tacchino", "pollo", "tacchino", "fesa"],
+    p: 22.5,
+    c: 0,
+    f: 2.5,
+    defaultGrams: 160,
+    unitGrams: 160,
+    minGrams: 80,
+    maxGrams: 300,
+  },
+  {
+    match: ["hamburger", "manzo", "scottona", "bovino", "vitello", "maiale"],
+    p: 20,
+    c: 0.5,
+    f: 12,
+    defaultGrams: 180,
+    unitGrams: 120,
+    minGrams: 80,
+    maxGrams: 300,
+  },
+  {
+    match: ["salmone", "tonno", "merluzzo", "orata", "sgombro", "pesce"],
+    p: 22,
+    c: 0,
+    f: 6,
+    defaultGrams: 160,
+    unitGrams: 160,
+    minGrams: 80,
+    maxGrams: 300,
+  },
+  {
+    match: ["fagioli", "lenticchie", "ceci", "piselli", "legumi"],
+    p: 7,
+    c: 16,
+    f: 1.5,
+    defaultGrams: 140,
+    unitGrams: 140,
+    minGrams: 60,
+    maxGrams: 260,
+  },
+  {
+    match: ["patate al vapore", "patate dolci", "patate", "patata"],
+    p: 2,
+    c: 18,
+    f: 0.2,
+    defaultGrams: 220,
+    unitGrams: 150,
+    minGrams: 80,
+    maxGrams: 400,
+  },
+  {
+    match: ["pomodoro", "pomodori", "polpa di pomodoro", "passata"],
+    p: 1.2,
+    c: 3.5,
+    f: 0.2,
+    defaultGrams: 180,
+    unitGrams: 120,
+    minGrams: 50,
+    maxGrams: 350,
+  },
+  {
+    match: ["zucca"],
+    p: 1.1,
+    c: 7,
+    f: 0.1,
+    defaultGrams: 180,
+    unitGrams: 150,
+    minGrams: 80,
+    maxGrams: 350,
+  },
+  {
+    match: [
+      "banana",
+      "mela",
+      "pera",
+      "frutti di bosco",
+      "frutti rossi",
+      "fragole",
+      "arancia",
+      "frutta",
+    ],
+    p: 0.6,
+    c: 13,
+    f: 0.3,
+    defaultGrams: 140,
+    unitGrams: 130,
+    minGrams: 60,
+    maxGrams: 250,
+  },
+  {
+    match: ["avocado"],
+    p: 2,
+    c: 8,
+    f: 15,
+    defaultGrams: 60,
+    unitGrams: 60,
+    minGrams: 20,
+    maxGrams: 120,
+  },
+  {
+    match: [
+      "zucchine",
+      "spinaci",
+      "broccoli",
+      "carciofi",
+      "cetrioli",
+      "insalata",
+      "verdura",
+      "verdure",
+    ],
+    p: 1.8,
+    c: 3.5,
+    f: 0.4,
+    defaultGrams: 180,
+    unitGrams: 150,
+    minGrams: 80,
+    maxGrams: 300,
+  },
+];
+
+const stripLeadingNoise = (str) =>
+  String(str || "")
+    .replace(
+      /^(r\s*d[ií]|di|del|della|dello|dei|degli|delle|un'|una|uno|un|il|lo|la|i|gli|le)\s+/i,
+      ""
+    )
+    .trim();
+
+const findFoodProfile = (text) => {
+  const lower = String(text || "").toLowerCase();
+  return (
+    FOOD_PROFILES.find((fp) => fp.match.some((m) => lower.includes(m))) || null
+  );
+};
+
+const canonicalFoodKey = (name) => {
+  const prof = findFoodProfile(name);
+  if (prof) return prof.match[0];
+  return stripLeadingNoise(name)
+    .toLowerCase()
+    .replace(/[^a-zàèéìòù\s]/gi, "")
+    .trim();
+};
+
+const parseIngredientEntry = (rawEntry, scaleFactor = 1) => {
+  const text = String(rawEntry || "").trim();
+  if (!text) return null;
+
+  const lower = text.toLowerCase();
+  const profileHit = findFoodProfile(lower);
+
+  // Cerca prima una quantità con unità di peso/volume esplicita (g, gr, kg, ml, l)
+  const weightMatch = text.match(/(\d+(?:[.,]\d+)?)\s*(kg|g|gr|grammi|ml|l)\b/i);
+  // Altrimenti cerca un numero iniziale o conteggio pezzi (es. "2 uova medie", "3 biscotti")
+  const countMatch = !weightMatch
+    ? text.match(/(?:^|\s)(\d+(?:[.,]\d+)?)\s*(?:uov[ao]|biscott[oi]|barrett[ae]|fett[ae]|gallette?|pz|pezzi?)?\b/i)
+    : null;
+
+  let grams = null;
+  let hasExplicitWeight = false;
+
+  if (weightMatch) {
+    const val = parseFloat(weightMatch[1].replace(",", "."));
+    const unit = (weightMatch[2] || "").toLowerCase();
+    if (!Number.isNaN(val) && val > 0) {
+      hasExplicitWeight = true;
+      grams = unit === "kg" || unit === "l" ? val * 1000 : val;
+    }
+  } else if (countMatch) {
+    const countVal = parseFloat(countMatch[1].replace(",", "."));
+    if (!Number.isNaN(countVal) && countVal > 0) {
+      hasExplicitWeight = true;
+      const unitMass = profileHit?.unitGrams || profileHit?.defaultGrams || 50;
+      grams = countVal * unitMass;
+    }
+  }
+
+  let cleanedName = text
+    .replace(/^\d+(?:[.,]\d+)?\s*(kg|g|gr|grammi|ml|l)?\s*/i, "")
+    .replace(/\s*\d+(?:[.,]\d+)?\s*(kg|g|gr|grammi|ml|l)\b/i, " ")
+    .replace(/\s+\d+(?:[.,]\d+)?\s*$/i, "")
+    .trim();
+
+  cleanedName =
+    stripLeadingNoise(cleanedName) || stripLeadingNoise(text) || text.trim();
+
+  if (grams === null) {
+    grams = profileHit ? profileHit.defaultGrams : 100;
+  }
+
+  let finalGrams = grams * (hasExplicitWeight ? 1 : scaleFactor);
+  if (profileHit) {
+    const minG = hasExplicitWeight
+      ? Math.min(finalGrams, profileHit.minGrams)
+      : profileHit.minGrams;
+    const maxG = hasExplicitWeight
+      ? Math.max(finalGrams, profileHit.maxGrams * 1.5)
+      : profileHit.maxGrams;
+    finalGrams = Math.max(minG, Math.min(maxG, finalGrams));
+  } else if (!hasExplicitWeight) {
+    finalGrams = Math.max(20, Math.min(200, finalGrams));
+  }
+
+  const roundedGrams = Math.round(finalGrams);
+  const formattedItem = `${roundedGrams} g ${cleanedName}`;
+
+  const per100 = profileHit || { p: 8, c: 18, f: 4 };
+  const factor = roundedGrams / 100;
+  const protein = round1(per100.p * factor);
+  const carbs = round1(per100.c * factor);
+  const fats = round1(per100.f * factor);
+  const calories = calcKcalFromMacros(protein, carbs, fats);
+
+  return {
+    raw: text,
+    name: cleanedName,
+    foodKey: canonicalFoodKey(cleanedName),
+    grams: roundedGrams,
+    hasExplicitQty: hasExplicitWeight,
+    formattedItem,
+    calories,
+    protein,
+    carbs,
+    fats,
+  };
+};
+
+const computeMealFromItems = (items = [], scaleFactor = 1) => {
+  const parsed = items
+    .map((it) => parseIngredientEntry(it, scaleFactor))
+    .filter(Boolean);
+
+  const totals = parsed.reduce(
+    (acc, p) => {
+      acc.protein = round1(acc.protein + p.protein);
+      acc.carbs = round1(acc.carbs + p.carbs);
+      acc.fats = round1(acc.fats + p.fats);
+      return acc;
+    },
+    { protein: 0, carbs: 0, fats: 0 }
+  );
+
+  const calories = calcKcalFromMacros(totals.protein, totals.carbs, totals.fats);
+
+  return {
+    parsed,
+    formattedItems: parsed.map((p) => p.formattedItem),
+    calories,
+    ...totals,
+  };
+};
+
+const normalizeMealTotals = (meal = {}) => {
+  if (!meal || meal.libero) return meal;
+
+  if (Array.isArray(meal.items) && meal.items.length > 0 && !meal.eatOut) {
+    const calc = computeMealFromItems(meal.items, 1);
+    return {
+      ...meal,
+      protein: calc.protein,
+      carbs: calc.carbs,
+      fats: calc.fats,
+      calories: calc.calories,
+    };
+  }
+
+  const protein = round1(meal.protein || 0);
+  const carbs = round1(meal.carbs || 0);
+  const fats = round1(meal.fats || 0);
+  const calories =
+    protein || carbs || fats
+      ? calcKcalFromMacros(protein, carbs, fats)
+      : Number(meal.calories) || 0;
+
+  return {
+    ...meal,
+    protein,
+    carbs,
+    fats,
+    calories,
+  };
+};
+
 const MEAL_TEMPLATES = {
   colazione: [
     {
       key: "colazione",
       title: "Porridge d'avena con whey e mela",
-      calories: 490,
-      protein: 36,
-      carbs: 62,
-      fats: 10,
       items: [
         "70 g fiocchi d'avena",
-        "250 ml latte scremato o bevanda vegetale",
+        "250 ml latte scremato",
         "25 g whey isolate",
-        "120 g mela a cubetti",
+        "120 g mela",
       ],
       recipe:
         "Cuoci i fiocchi d'avena nel latte o acqua, unisci le whey a fine cottura e completa con la mela.",
@@ -340,16 +878,12 @@ const MEAL_TEMPLATES = {
     {
       key: "colazione",
       title: "Pancake proteici con banana e miele",
-      calories: 515,
-      protein: 34,
-      carbs: 66,
-      fats: 11,
       items: [
-        "60 g fiocchi d'avena o farina d'avena",
+        "60 g fiocchi d'avena",
         "150 g albume",
-        "1 uovo intero piccolo",
+        "50 g uovo intero",
         "100 g banana",
-        "10 g miele o confettura light",
+        "10 g miele",
       ],
       recipe:
         "Frulla avena, albume, uovo e metà banana, cuoci in padella antiaderente e servi con il resto.",
@@ -357,58 +891,42 @@ const MEAL_TEMPLATES = {
     {
       key: "colazione",
       title: "Pane integrale con uova e yogurt greco",
-      calories: 500,
-      protein: 32,
-      carbs: 54,
-      fats: 16,
       items: [
-        "90 g pane integrale tostato",
-        "2 uova intere",
+        "90 g pane integrale",
+        "100 g uova",
         "150 g yogurt greco 0%",
-        "150 g frutti di bosco o arancia",
+        "150 g frutti di bosco",
       ],
       recipe:
         "Prepara le uova strapazzate o in camicia, servi sul pane tostato e accompagna con yogurt e frutta.",
     },
-  ],
+  ].map(normalizeMealTotals),
   spuntino_mattina: [
     {
       key: "spuntino_mattina",
       title: "Yogurt greco con frutta e mandorle",
-      calories: 295,
-      protein: 22,
-      carbs: 30,
-      fats: 9,
       items: [
-        "180 g yogurt greco 0% o 2%",
-        "130 g mela o pera",
-        "12 g mandorle o noci",
+        "180 g yogurt greco 0%",
+        "130 g mela",
+        "12 g mandorle",
       ],
       recipe: "Mescola lo yogurt con la frutta a pezzi e aggiungi la frutta secca.",
     },
     {
       key: "spuntino_mattina",
       title: "Gallette di riso con fesa di tacchino e frutto",
-      calories: 280,
-      protein: 24,
-      carbs: 36,
-      fats: 4,
       items: [
-        "4 gallette di riso o mais",
-        "80 g fesa di tacchino o pollo",
-        "120 g frutta fresca",
+        "40 g gallette di riso",
+        "80 g fesa di tacchino",
+        "120 g mela",
       ],
       recipe: "Componi le gallette con la fesa e abbina il frutto.",
     },
-  ],
+  ].map(normalizeMealTotals),
   pranzo: [
     {
       key: "pranzo",
       title: "Riso basmati con petto di pollo e zucchine",
-      calories: 720,
-      protein: 48,
-      carbs: 92,
-      fats: 15,
       items: [
         "110 g riso basmati",
         "180 g petto di pollo",
@@ -421,77 +939,57 @@ const MEAL_TEMPLATES = {
     {
       key: "pranzo",
       title: "Pasta integrale con tonno, pomodorini e rucola",
-      calories: 710,
-      protein: 44,
-      carbs: 90,
-      fats: 16,
       items: [
         "110 g pasta integrale",
-        "140 g tonno al naturale sgocciolato",
-        "180 g pomodorini e rucola",
+        "140 g tonno",
+        "180 g pomodori",
         "12 g olio extravergine d'oliva",
       ],
       recipe:
-        "Cuoci la pasta al dente e condiscila con tonno, pomodorini, rucola e olio EVO.",
+        "Cuoci la pasta al dente e condiscila con tonno, pomodori, rucola e olio EVO.",
     },
     {
       key: "pranzo",
       title: "Patate al forno con carne magra e broccoli",
-      calories: 735,
-      protein: 47,
-      carbs: 88,
-      fats: 18,
       items: [
-        "320 g patate o patate dolci",
-        "170 g macinato magro di manzo o tacchino",
+        "320 g patate",
+        "170 g manzo",
         "200 g broccoli",
         "12 g olio extravergine d'oliva",
       ],
       recipe:
         "Cuoci le patate e i broccoli, rosola la carne magra e unisci l'olio EVO.",
     },
-  ],
+  ].map(normalizeMealTotals),
   spuntino_pomeriggio: [
     {
       key: "spuntino_pomeriggio",
       title: "Banana, fiocchi di latte e frutta secca",
-      calories: 310,
-      protein: 21,
-      carbs: 34,
-      fats: 9,
       items: [
-        "150 g fiocchi di latte o ricotta",
+        "150 g fiocchi di latte",
         "130 g banana",
-        "10 g noci o mandorle",
+        "10 g noci",
       ],
       recipe: "Servi i fiocchi di latte con la banana a fette e la frutta secca.",
     },
     {
       key: "spuntino_pomeriggio",
       title: "Pane integrale con crema d'arachidi e frutto",
-      calories: 325,
-      protein: 14,
-      carbs: 38,
-      fats: 12,
       items: [
         "50 g pane integrale",
-        "15 g burro d'arachidi 100%",
-        "150 g mela o banana",
+        "15 g burro d'arachidi",
+        "150 g mela",
       ],
       recipe: "Spalma il burro d'arachidi sul pane e accompagna con la frutta.",
     },
-  ],
+  ].map(normalizeMealTotals),
   cena: [
     {
       key: "cena",
       title: "Salmone al forno con riso o patate e spinaci",
-      calories: 640,
-      protein: 42,
-      carbs: 58,
-      fats: 24,
       items: [
-        "160 g filetto di salmone",
-        "70 g riso basmati o 220 g patate",
+        "160 g salmone",
+        "70 g riso basmati",
         "200 g spinaci",
         "10 g olio extravergine d'oliva",
       ],
@@ -501,31 +999,23 @@ const MEAL_TEMPLATES = {
     {
       key: "cena",
       title: "Merluzzo o orata con legumi e verdure",
-      calories: 590,
-      protein: 44,
-      carbs: 62,
-      fats: 15,
       items: [
-        "200 g merluzzo o orata",
-        "140 g ceci o lenticchie lessati",
+        "200 g merluzzo",
+        "140 g ceci",
         "200 g verdure miste",
         "12 g olio extravergine d'oliva",
       ],
       recipe:
         "Prepara il pesce con verdure e legumi e condisci con olio extravergine a crudo.",
     },
-  ],
+  ].map(normalizeMealTotals),
   spuntino_prenanna: [
     {
       key: "spuntino_prenanna",
       title: "Quark magro o yogurt greco con cacao",
-      calories: 185,
-      protein: 22,
-      carbs: 11,
-      fats: 5,
       items: [
-        "160 g quark magro o yogurt greco",
-        "5 g cacao amaro",
+        "160 g quark",
+        "5 g cacao",
         "8 g mandorle",
       ],
       recipe:
@@ -534,15 +1024,11 @@ const MEAL_TEMPLATES = {
     {
       key: "spuntino_prenanna",
       title: "Ricotta magra con cannella e frutta secca",
-      calories: 190,
-      protein: 18,
-      carbs: 10,
-      fats: 8,
-      items: ["140 g ricotta magra", "cannella q.b.", "10 g noci"],
+      items: ["140 g ricotta", "10 g noci"],
       recipe:
         "Lavora la ricotta con un pizzico di cannella e unisci le noci tritate.",
     },
-  ],
+  ].map(normalizeMealTotals),
 };
 
 const createDayMeals = (dayIndex = 0, variantSeed = 0) => {
@@ -551,7 +1037,7 @@ const createDayMeals = (dayIndex = 0, variantSeed = 0) => {
     const pool = MEAL_TEMPLATES[slotKey] || [];
     if (!pool.length) return null;
     const item = pool[offset % pool.length];
-    return { ...item, items: [...item.items] };
+    return normalizeMealTotals({ ...item, items: [...item.items] });
   };
 
   return [
@@ -662,408 +1148,35 @@ const extractSelectedDayIndices = (profile = {}) => {
   return Array.from(matchedIndices).sort((a, b) => a - b);
 };
 
-const FOOD_PROFILES = [
-  {
-    match: ["creatina"],
-    p: 0,
-    c: 0,
-    f: 0,
-    defaultGrams: 5,
-    minGrams: 1,
-    maxGrams: 15,
-  },
-  {
-    match: ["marmellata", "confettura", "miele", "sciroppo"],
-    p: 0.4,
-    c: 60,
-    f: 0.1,
-    defaultGrams: 20,
-    minGrams: 10,
-    maxGrams: 40,
-  },
-  {
-    match: [
-      "burro d'arachidi",
-      "burro di arachidi",
-      "burro arachidi",
-      "peanut butter",
-      "chocobutter",
-    ],
-    p: 24,
-    c: 18,
-    f: 50,
-    defaultGrams: 12,
-    minGrams: 5,
-    maxGrams: 30,
-  },
-  {
-    match: ["olio", "evo", "burro"],
-    p: 0,
-    c: 0,
-    f: 92,
-    defaultGrams: 10,
-    minGrams: 5,
-    maxGrams: 20,
-  },
-  {
-    match: [
-      "mandorle",
-      "noci",
-      "nocciole",
-      "anacardi",
-      "frutta secca",
-      "pistacchi",
-    ],
-    p: 20,
-    c: 16,
-    f: 54,
-    defaultGrams: 12,
-    minGrams: 5,
-    maxGrams: 35,
-  },
-  {
-    match: ["cioccolato", "fondente", "cacao"],
-    p: 10,
-    c: 35,
-    f: 42,
-    defaultGrams: 12,
-    minGrams: 5,
-    maxGrams: 30,
-  },
-  {
-    match: ["whey", "proteine in polvere", "caseine", "proteina"],
-    p: 78,
-    c: 7,
-    f: 6,
-    defaultGrams: 30,
-    minGrams: 15,
-    maxGrams: 45,
-  },
-  {
-    match: ["albume", "albumi"],
-    p: 11,
-    c: 0.7,
-    f: 0.2,
-    defaultGrams: 180,
-    minGrams: 80,
-    maxGrams: 300,
-  },
-  {
-    match: ["uovo", "uova"],
-    p: 12.5,
-    c: 1,
-    f: 10,
-    defaultGrams: 50,
-    minGrams: 50,
-    maxGrams: 200,
-  },
-  {
-    match: ["yogurt greco", "greco"],
-    p: 10,
-    c: 4,
-    f: 1,
-    defaultGrams: 170,
-    minGrams: 100,
-    maxGrams: 250,
-  },
-  {
-    match: ["fiocchi di latte", "quark", "ricotta", "fiocchi"],
-    p: 11,
-    c: 4,
-    f: 4,
-    defaultGrams: 150,
-    minGrams: 80,
-    maxGrams: 250,
-  },
-  {
-    match: ["mozzarella", "feta", "formaggio", "parmigiano"],
-    p: 20,
-    c: 2,
-    f: 22,
-    defaultGrams: 60,
-    minGrams: 20,
-    maxGrams: 120,
-  },
-  {
-    match: ["latte", "bevanda vegetale", "latte di mandorla"],
-    p: 3.4,
-    c: 4.8,
-    f: 1.5,
-    defaultGrams: 200,
-    minGrams: 100,
-    maxGrams: 300,
-  },
-  {
-    match: ["gnocchi"],
-    p: 6,
-    c: 28,
-    f: 1,
-    defaultGrams: 200,
-    minGrams: 100,
-    maxGrams: 300,
-  },
-  {
-    match: ["farina", "avena", "fiocchi d'avena", "farina d'avena"],
-    p: 12,
-    c: 65,
-    f: 5,
-    defaultGrams: 55,
-    minGrams: 25,
-    maxGrams: 110,
-  },
-  {
-    match: ["riso", "basmati", "pasta", "farro", "orzo", "couscous"],
-    p: 11,
-    c: 70,
-    f: 1.5,
-    defaultGrams: 80,
-    minGrams: 40,
-    maxGrams: 180,
-  },
-  {
-    match: [
-      "pane",
-      "fette biscottate",
-      "gallette",
-      "crackers",
-      "cracker",
-      "cereali",
-    ],
-    p: 9,
-    c: 60,
-    f: 3.5,
-    defaultGrams: 45,
-    minGrams: 20,
-    maxGrams: 100,
-  },
-  {
-    match: ["pollo", "tacchino", "petto di pollo", "fesa"],
-    p: 22,
-    c: 0,
-    f: 2.5,
-    defaultGrams: 150,
-    minGrams: 80,
-    maxGrams: 250,
-  },
-  {
-    match: ["manzo", "hamburger", "scottona", "bovino", "vitello", "maiale"],
-    p: 20,
-    c: 0,
-    f: 9,
-    defaultGrams: 150,
-    minGrams: 80,
-    maxGrams: 220,
-  },
-  {
-    match: ["salmone", "tonno", "merluzzo", "orata", "sgombro", "pesce"],
-    p: 22,
-    c: 0,
-    f: 4,
-    defaultGrams: 150,
-    minGrams: 80,
-    maxGrams: 220,
-  },
-  {
-    match: ["fagioli", "lenticchie", "ceci", "piselli", "legumi"],
-    p: 7,
-    c: 16,
-    f: 1,
-    defaultGrams: 120,
-    minGrams: 60,
-    maxGrams: 220,
-  },
-  {
-    match: ["pomodoro", "polpa di pomodoro", "passata"],
-    p: 1.2,
-    c: 3.5,
-    f: 0.2,
-    defaultGrams: 150,
-    minGrams: 50,
-    maxGrams: 300,
-  },
-  {
-    match: ["zucca"],
-    p: 1.1,
-    c: 7,
-    f: 0.1,
-    defaultGrams: 150,
-    minGrams: 80,
-    maxGrams: 300,
-  },
-  {
-    match: [
-      "banana",
-      "mela",
-      "pera",
-      "frutti di bosco",
-      "fragole",
-      "arancia",
-      "frutta",
-    ],
-    p: 0.6,
-    c: 12,
-    f: 0.3,
-    defaultGrams: 130,
-    minGrams: 60,
-    maxGrams: 220,
-  },
-  {
-    match: ["avocado"],
-    p: 2,
-    c: 8,
-    f: 15,
-    defaultGrams: 50,
-    minGrams: 20,
-    maxGrams: 100,
-  },
-  {
-    match: [
-      "zucchine",
-      "spinaci",
-      "broccoli",
-      "carciofi",
-      "cetrioli",
-      "insalata",
-      "verdura",
-      "verdure",
-    ],
-    p: 1.5,
-    c: 3.5,
-    f: 0.3,
-    defaultGrams: 150,
-    minGrams: 80,
-    maxGrams: 250,
-  },
-];
-
-const round1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
-
-const stripLeadingNoise = (str) =>
-  String(str || "")
-    .replace(
-      /^(r\s*d[ií]|di|del|della|dello|dei|degli|delle|un'|una|uno|un|il|lo|la|i|gli|le)\s+/i,
-      ""
-    )
-    .trim();
-
-const findFoodProfile = (text) => {
-  const lower = String(text || "").toLowerCase();
-  return (
-    FOOD_PROFILES.find((fp) => fp.match.some((m) => lower.includes(m))) || null
+const normalizeDayObj = (dayObj = {}) => {
+  const meals = (dayObj.meals || []).map(normalizeMealTotals);
+  const totalCalories = meals.reduce(
+    (sum, m) => sum + (Number(m?.calories) || 0),
+    0
   );
-};
-
-const canonicalFoodKey = (name) => {
-  const prof = findFoodProfile(name);
-  if (prof) return prof.match[0];
-  return stripLeadingNoise(name)
-    .toLowerCase()
-    .replace(/[^a-zàèéìòù\s]/gi, "")
-    .trim();
-};
-
-const parseIngredientEntry = (rawEntry, scaleFactor = 1) => {
-  const text = String(rawEntry || "").trim();
-  if (!text) return null;
-
-  const qtyMatch = text.match(/(\d+(?:[.,]\d+)?)\s*(kg|g|gr|grammi|ml|l)?/i);
-  let grams = null;
-  let hasExplicitQty = false;
-
-  if (qtyMatch) {
-    hasExplicitQty = true;
-    const val = parseFloat(qtyMatch[1].replace(",", "."));
-    const unit = (qtyMatch[2] || "").toLowerCase();
-    if (!Number.isNaN(val)) {
-      grams = unit === "kg" || unit === "l" ? val * 1000 : val;
-    }
-  }
-
-  const lower = text.toLowerCase();
-  const profileHit = findFoodProfile(lower);
-
-  let cleanedName = text
-    .replace(/^\d+(?:[.,]\d+)?\s*(kg|g|gr|grammi|ml|l)?\s*/i, "")
-    .replace(/\s*\d+(?:[.,]\d+)?\s*(kg|g|gr|grammi|ml|l)\s*/i, " ")
-    .replace(/\s+\d+(?:[.,]\d+)?\s*$/i, "")
-    .trim();
-
-  cleanedName =
-    stripLeadingNoise(cleanedName) || stripLeadingNoise(text) || text.trim();
-
-  if (!hasExplicitQty || grams === null) {
-    if (profileHit) {
-      if (/\buov[ao]\b/i.test(lower) && qtyMatch) {
-        const count = Math.max(
-          1,
-          Math.min(6, parseFloat(qtyMatch[1].replace(",", ".")) || 1)
-        );
-        grams = count * 50;
-      } else {
-        grams = profileHit.defaultGrams;
-      }
-    } else {
-      grams = 50;
-    }
-  }
-
-  let finalGrams = grams * (hasExplicitQty ? 1 : scaleFactor);
-  if (profileHit) {
-    const minG = hasExplicitQty
-      ? Math.min(finalGrams, profileHit.minGrams)
-      : profileHit.minGrams;
-    const maxG = hasExplicitQty
-      ? Math.max(finalGrams, profileHit.maxGrams * 1.2)
-      : profileHit.maxGrams;
-    finalGrams = Math.max(minG, Math.min(maxG, finalGrams));
-  } else if (!hasExplicitQty) {
-    finalGrams = Math.max(15, Math.min(120, finalGrams));
-  }
-
-  const roundedGrams = Math.round(finalGrams);
-  const formattedItem = `${roundedGrams} g ${cleanedName}`;
-
-  const per100 = profileHit || { p: 6, c: 12, f: 2 };
-  const factor = roundedGrams / 100;
-  const protein = round1(per100.p * factor);
-  const carbs = round1(per100.c * factor);
-  const fats = round1(per100.f * factor);
-  const calories = Math.round(protein * 4 + carbs * 4 + fats * 9);
-
   return {
-    raw: text,
-    name: cleanedName,
-    foodKey: canonicalFoodKey(cleanedName),
-    grams: roundedGrams,
-    hasExplicitQty,
-    formattedItem,
-    calories,
-    protein,
-    carbs,
-    fats,
+    ...dayObj,
+    meals,
+    totalCalories,
   };
 };
 
-const computeMealFromItems = (items = [], scaleFactor = 1) => {
-  const parsed = items
-    .map((it) => parseIngredientEntry(it, scaleFactor))
-    .filter(Boolean);
-
-  const totals = parsed.reduce(
-    (acc, p) => {
-      acc.protein = round1(acc.protein + p.protein);
-      acc.carbs = round1(acc.carbs + p.carbs);
-      acc.fats = round1(acc.fats + p.fats);
-      acc.calories += p.calories;
-      return acc;
-    },
-    { calories: 0, protein: 0, carbs: 0, fats: 0 }
-  );
+const normalizePlanObj = (planObj = {}) => {
+  const days = Array.isArray(planObj.days)
+    ? planObj.days.map(normalizeDayObj)
+    : [];
+  const avgDailyCalories =
+    days.length > 0
+      ? Math.round(
+          days.reduce((sum, d) => sum + (Number(d.totalCalories) || 0), 0) /
+            days.length
+        )
+      : Number(planObj.dailyCalories) || 2350;
 
   return {
-    parsed,
-    formattedItems: parsed.map((p) => p.formattedItem),
-    ...totals,
+    ...planObj,
+    dailyCalories: avgDailyCalories,
+    days,
   };
 };
 
@@ -1092,26 +1205,22 @@ const buildPlanFromProfile = (profile = {}, options = {}) => {
     const meals = createDayMeals(idx, variantSeed).map((m) => {
       if (!isTraining) {
         const adjCarbs = round1(Math.max(5, (m.carbs || 0) * 0.85));
-        const adjCal = Math.max(
-          100,
-          Math.round((m.protein || 0) * 4 + adjCarbs * 4 + (m.fats || 0) * 9)
-        );
-        return { ...m, carbs: adjCarbs, calories: adjCal };
+        const adjProtein = round1(m.protein || 0);
+        const adjFats = round1(m.fats || 0);
+        return {
+          ...m,
+          carbs: adjCarbs,
+          calories: calcKcalFromMacros(adjProtein, adjCarbs, adjFats),
+        };
       }
       return m;
     });
 
-    const dayCalories = meals.reduce(
-      (sum, m) => sum + (Number(m?.calories) || 0),
-      0
-    );
-
-    return {
+    return normalizeDayObj({
       day: dayName,
       dayType: isTraining ? "allenamento" : "riposo",
-      totalCalories: dayCalories || 2350,
       meals,
-    };
+    });
   });
 
   const avgDailyCalories =
@@ -1133,23 +1242,19 @@ const updateMealInSavedPlan = async (ctx, day, mealKey, nextMeal) => {
   const savedPlan = readUserJson(ctx, "_plan");
   if (!savedPlan || !Array.isArray(savedPlan.days)) return null;
 
+  const cleanMeal = normalizeMealTotals(nextMeal);
   const updatedDays = savedPlan.days.map((d) => {
-    if (d.day !== day) return d;
+    if (d.day !== day) return normalizeDayObj(d);
     const updatedMeals = (d.meals || []).map((m) =>
-      m.key === mealKey ? nextMeal : m
+      m.key === mealKey ? cleanMeal : normalizeMealTotals(m)
     );
-    const newDayTotal = updatedMeals.reduce(
-      (sum, m) => sum + (Number(m?.calories) || 0),
-      0
-    );
-    return {
+    return normalizeDayObj({
       ...d,
       meals: updatedMeals,
-      totalCalories: newDayTotal,
-    };
+    });
   });
 
-  const updatedPlan = { ...savedPlan, days: updatedDays };
+  const updatedPlan = normalizePlanObj({ ...savedPlan, days: updatedDays });
   writeUserJson(ctx, "_plan", updatedPlan);
   await pushCloudState(ctx, { plan: updatedPlan });
   return updatedPlan;
@@ -1330,7 +1435,7 @@ export const api = {
 
     if (url.includes("/plan")) {
       const saved = readUserJson(ctx, "_plan");
-      return { data: saved || defaultPlan };
+      return { data: normalizePlanObj(saved || defaultPlan) };
     }
 
     if (url.includes("/meals/eaten")) {
@@ -1504,6 +1609,9 @@ export const api = {
       if (!nextPlan || body?.regeneratePlan === true) {
         nextPlan = buildPlanFromProfile(updated, { seed: 1 });
         writeUserJson(ctx, "_plan", nextPlan);
+      } else {
+        nextPlan = normalizePlanObj(nextPlan);
+        writeUserJson(ctx, "_plan", nextPlan);
       }
 
       await pushCloudState(ctx, { profile: updated, plan: nextPlan });
@@ -1524,7 +1632,7 @@ export const api = {
         {
           planDay,
           mealKey,
-          meal: body?.meal || null,
+          meal: body?.meal ? normalizeMealTotals(body.meal) : null,
           eatenAt: new Date().toISOString(),
         },
       ];
@@ -1543,12 +1651,12 @@ export const api = {
       } = body;
 
       const rawSegments = String(ingredients)
-        .split(/[,;\n+]+|\be\b/i)
+        .split(/[,;\n+]+/)
         .map((s) => s.trim())
         .filter(Boolean);
 
       if (rawSegments.length === 0) {
-        return { data: { meal: currentMeal } };
+        return { data: { meal: normalizeMealTotals(currentMeal) } };
       }
 
       const finalCalc = computeMealFromItems(rawSegments, 1);
@@ -1556,7 +1664,7 @@ export const api = {
         .map((s) => parseIngredientEntry(s, 1)?.name)
         .filter(Boolean);
 
-      const customMeal = {
+      const customMeal = normalizeMealTotals({
         ...currentMeal,
         key: mealKey || currentMeal.key,
         title: `Pasto con ${parsedInputNames.join(", ")}`,
@@ -1569,9 +1677,9 @@ export const api = {
         custom: true,
         added: [],
         note: onlyThese
-          ? "Porzioni bilanciate solo con i tuoi ingredienti"
-          : "Pasto bilancato con i tuoi ingredienti",
-      };
+          ? "Porzioni calcolate solo con i tuoi ingredienti"
+          : "Pasto calcolato con i tuoi ingredienti",
+      });
 
       await updateMealInSavedPlan(ctx, day, mealKey, customMeal);
 
@@ -1583,10 +1691,6 @@ export const api = {
       const altPool = [
         {
           title: "Bowl di fiocchi d'avena, albume e mela",
-          calories: 440,
-          protein: 33,
-          carbs: 52,
-          fats: 9,
           items: [
             "70 g fiocchi d'avena",
             "150 g albume",
@@ -1598,10 +1702,6 @@ export const api = {
         },
         {
           title: "Crepes proteiche con yogurt greco e frutti rossi",
-          calories: 425,
-          protein: 34,
-          carbs: 46,
-          fats: 9,
           items: [
             "60 g farina d'avena",
             "120 g albume",
@@ -1613,24 +1713,20 @@ export const api = {
         },
         {
           title: "Pane integrale tostato con uova e avocado",
-          calories: 480,
-          protein: 25,
-          carbs: 46,
-          fats: 20,
-          items: ["90 g pane integrale", "2 uova", "60 g avocado"],
+          items: ["90 g pane integrale", "100 g uova", "60 g avocado"],
           recipe: "Tosta il pane e accompagna con uova e avocado a fette.",
         },
-      ];
+      ].map(normalizeMealTotals);
 
       const picked =
         altPool.find((a) => a.title !== currentMeal.title) || altPool[0];
 
-      const alternativeMeal = {
+      const alternativeMeal = normalizeMealTotals({
         ...currentMeal,
         ...picked,
         key: mealKey || currentMeal.key,
         custom: false,
-      };
+      });
 
       if (day && mealKey) {
         await updateMealInSavedPlan(ctx, day, mealKey, alternativeMeal);
@@ -1645,36 +1741,30 @@ export const api = {
 
     if (url.includes("/plan/rest-day")) {
       const { day } = body;
-      const savedPlan = readUserJson(ctx, "_plan") || buildPlanFromProfile({});
+      const savedPlan = normalizePlanObj(
+        readUserJson(ctx, "_plan") || buildPlanFromProfile({})
+      );
       const updatedDays = (savedPlan.days || []).map((d) => {
-        if (d.day !== day) return d;
+        if (d.day !== day) return normalizeDayObj(d);
         const updatedMeals = (d.meals || []).map((m) => {
-          const newCarbs = round1(Math.max(5, (m.carbs || 0) * 0.75));
-          const newProtein = round1(m.protein || 0);
-          const newFats = round1(m.fats || 0);
-          const newCal = Math.max(
-            100,
-            Math.round(newProtein * 4 + newCarbs * 4 + newFats * 9)
-          );
+          const base = normalizeMealTotals(m);
+          const newCarbs = round1(Math.max(3, (base.carbs || 0) * 0.75));
+          const newProtein = round1(base.protein || 0);
+          const newFats = round1(base.fats || 0);
           return {
-            ...m,
+            ...base,
             carbs: newCarbs,
-            calories: newCal,
+            calories: calcKcalFromMacros(newProtein, newCarbs, newFats),
           };
         });
-        const newTotal = updatedMeals.reduce(
-          (s, m) => s + (Number(m?.calories) || 0),
-          0
-        );
-        return {
+        return normalizeDayObj({
           ...d,
           dayType: "riposo",
           skippedTraining: true,
-          totalCalories: newTotal,
           meals: updatedMeals,
-        };
+        });
       });
-      const updatedPlan = { ...savedPlan, days: updatedDays };
+      const updatedPlan = normalizePlanObj({ ...savedPlan, days: updatedDays });
       writeUserJson(ctx, "_plan", updatedPlan);
       await pushCloudState(ctx, { plan: updatedPlan });
       return {
@@ -1687,10 +1777,12 @@ export const api = {
 
     if (url.includes("/plan/eat-out")) {
       const { day, mealKey, description } = body;
-      const savedPlan = readUserJson(ctx, "_plan") || buildPlanFromProfile({});
+      const savedPlan = normalizePlanObj(
+        readUserJson(ctx, "_plan") || buildPlanFromProfile({})
+      );
       const updatedDays = (savedPlan.days || []).map((d) => {
-        if (d.day !== day) return d;
-        return {
+        if (d.day !== day) return normalizeDayObj(d);
+        return normalizeDayObj({
           ...d,
           meals: (d.meals || []).map((m) =>
             m.key === mealKey
@@ -1702,9 +1794,9 @@ export const api = {
                 }
               : m
           ),
-        };
+        });
       });
-      const updatedPlan = { ...savedPlan, days: updatedDays };
+      const updatedPlan = normalizePlanObj({ ...savedPlan, days: updatedDays });
       writeUserJson(ctx, "_plan", updatedPlan);
       await pushCloudState(ctx, { plan: updatedPlan });
       return {
@@ -1721,10 +1813,10 @@ export const api = {
       const existingPlan = readUserJson(ctx, "_plan");
       const nextSeed = ((Number(existingPlan?.seed) || 0) + 1) % 10;
 
-      const generatedPlan = {
+      const generatedPlan = normalizePlanObj({
         ...buildPlanFromProfile(mergedProfile, { seed: nextSeed }),
         seed: nextSeed,
-      };
+      });
       writeUserJson(ctx, "_plan", generatedPlan);
       await pushCloudState(ctx, { plan: generatedPlan });
       return { data: { status: "ready", plan: generatedPlan } };
@@ -1732,16 +1824,18 @@ export const api = {
 
     if (url.includes("/plan")) {
       if (body?.plan && typeof body.plan === "object") {
-        writeUserJson(ctx, "_plan", body.plan);
-        await pushCloudState(ctx, { plan: body.plan });
-        return { data: { status: "ready", plan: body.plan } };
+        const cleanPlan = normalizePlanObj(body.plan);
+        writeUserJson(ctx, "_plan", cleanPlan);
+        await pushCloudState(ctx, { plan: cleanPlan });
+        return { data: { status: "ready", plan: cleanPlan } };
       }
       if (body?.days) {
-        writeUserJson(ctx, "_plan", body);
-        await pushCloudState(ctx, { plan: body });
-        return { data: { status: "ready", plan: body } };
+        const cleanPlan = normalizePlanObj(body);
+        writeUserJson(ctx, "_plan", cleanPlan);
+        await pushCloudState(ctx, { plan: cleanPlan });
+        return { data: { status: "ready", plan: cleanPlan } };
       }
-      const savedPlan = readUserJson(ctx, "_plan") || defaultPlan;
+      const savedPlan = normalizePlanObj(readUserJson(ctx, "_plan") || defaultPlan);
       return { data: { status: "ready", plan: savedPlan } };
     }
 
