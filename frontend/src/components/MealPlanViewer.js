@@ -421,12 +421,18 @@ export default function MealPlanViewer({ plan, profile, generating, onGenerate, 
 
   const currentDayTotal = computeDayTotal(currentDay, alts);
 
+  const validDayTotals = data.days
+    .map((d) => computeDayTotal(d, alts))
+    .filter((tot) => tot > 0 && tot <= 5500);
+
   const avgDailyCalories =
-    data.days.length > 0
-      ? Math.round(
-          data.days.reduce((sum, d) => sum + computeDayTotal(d, alts), 0) / data.days.length
-        )
-      : data.dailyCalories || 0;
+    validDayTotals.length > 0
+      ? Math.round(validDayTotals.reduce((sum, n) => sum + n, 0) / validDayTotals.length)
+      : currentDayTotal > 0 && currentDayTotal <= 5500
+        ? currentDayTotal
+        : Number(data.dailyCalories) > 0 && Number(data.dailyCalories) <= 5500
+          ? Number(data.dailyCalories)
+          : 0;
 
   const skipTraining = async (day) => {
     setRestLoading(true);
@@ -887,18 +893,20 @@ export default function MealPlanViewer({ plan, profile, generating, onGenerate, 
                 </div>
                 <div className="space-y-2">
                   {d.meals?.map((meal, j) => {
-                    const mKcal = getMealCalories(meal);
+                    const altMeal = alts?.[`${d.day}-${meal.key}`];
+                    const shown = altMeal || meal;
+                    const mKcal = getMealCalories(shown);
                     return (
                       <div key={meal.key || j} className="bg-card rounded-lg p-2.5 border border-border">
                         <div className="text-[11px] font-mono uppercase text-muted-foreground">
                           {mealName(meal.key)}
                         </div>
                         <div className="text-sm font-medium text-primary">
-                          {meal.libero ? "🎉 Libero" : meal.title || mealName(meal.key)}
+                          {meal.libero ? "🎉 Libero" : shown?.title || mealName(meal.key)}
                         </div>
                         {!meal.libero && (
                           <div className="text-xs text-muted-foreground">
-                            {mKcal} kcal · P{meal.protein ?? 0} C{meal.carbs ?? 0} G{meal.fats ?? 0}
+                            {mKcal} kcal · P{shown?.protein ?? 0} C{shown?.carbs ?? 0} G{shown?.fats ?? 0}
                           </div>
                         )}
                       </div>
