@@ -328,7 +328,16 @@ const calcKcalFromMacros = (protein, carbs, fats) =>
       (Number(fats) || 0) * 9
   );
 
-// Profili nutrizionali per 100 g (ordinate dal più specifico al più generico)
+const cleanTypos = (str) =>
+  String(str || "")
+    .replace(/\byougurt\b/gi, (m) =>
+      m[0] === m[0].toUpperCase() ? "Yogurt" : "yogurt"
+    )
+    .replace(/\bcaff[eè]\s+liquido\b/gi, "caffè liquido")
+    .replace(/\s+/g, " ")
+    .trim();
+
+// Profili nutrizionali per 100 g (ordinati dal più specifico al più generico)
 const FOOD_PROFILES = [
   {
     match: ["creatina"],
@@ -433,7 +442,13 @@ const FOOD_PROFILES = [
     maxGrams: 45,
   },
   {
-    match: ["cacao in polvere", "cacao amaro", "cacao", "cioccolato fondente", "cioccolato"],
+    match: [
+      "cacao in polvere",
+      "cacao amaro",
+      "cacao",
+      "cioccolato fondente",
+      "cioccolato",
+    ],
     p: 18,
     c: 18,
     f: 24,
@@ -443,7 +458,13 @@ const FOOD_PROFILES = [
     maxGrams: 40,
   },
   {
-    match: ["whey isolate", "whey", "proteine in polvere", "caseine", "proteina"],
+    match: [
+      "whey isolate",
+      "whey",
+      "proteine in polvere",
+      "caseine",
+      "proteina",
+    ],
     p: 78,
     c: 7,
     f: 6,
@@ -463,10 +484,17 @@ const FOOD_PROFILES = [
     maxGrams: 400,
   },
   {
-    match: ["uova medie", "uovo medio", "uovo", "uova"],
+    match: [
+      "uova sode medie",
+      "uovo sodo medio",
+      "uova medie",
+      "uovo medio",
+      "uovo",
+      "uova",
+    ],
     p: 12.5,
     c: 1,
-    f: 10,
+    f: 9.5,
     defaultGrams: 100,
     unitGrams: 50,
     minGrams: 40,
@@ -490,6 +518,31 @@ const FOOD_PROFILES = [
     maxGrams: 350,
   },
   {
+    match: [
+      "mozzarella light",
+      "mozzarella fit",
+      "mozzarella magra",
+      "mozzarella",
+    ],
+    p: 19,
+    c: 2,
+    f: 8,
+    defaultGrams: 125,
+    unitGrams: 125,
+    minGrams: 50,
+    maxGrams: 250,
+  },
+  {
+    match: ["feta", "formaggio", "parmigiano"],
+    p: 20,
+    c: 2,
+    f: 22,
+    defaultGrams: 70,
+    unitGrams: 70,
+    minGrams: 20,
+    maxGrams: 150,
+  },
+  {
     match: ["fiocchi di latte", "quark", "ricotta", "fiocchi"],
     p: 11,
     c: 4,
@@ -498,16 +551,6 @@ const FOOD_PROFILES = [
     unitGrams: 150,
     minGrams: 80,
     maxGrams: 300,
-  },
-  {
-    match: ["mozzarella", "feta", "formaggio", "parmigiano"],
-    p: 20,
-    c: 2,
-    f: 22,
-    defaultGrams: 70,
-    unitGrams: 70,
-    minGrams: 20,
-    maxGrams: 150,
   },
   {
     match: ["latte scremato", "latte", "bevanda vegetale", "latte di mandorla"],
@@ -540,7 +583,15 @@ const FOOD_PROFILES = [
     maxGrams: 130,
   },
   {
-    match: ["riso basmati", "riso", "pasta integrale", "pasta", "farro", "orzo", "couscous"],
+    match: [
+      "riso basmati",
+      "riso",
+      "pasta integrale",
+      "pasta",
+      "farro",
+      "orzo",
+      "couscous",
+    ],
     p: 12,
     c: 72,
     f: 1.5,
@@ -550,7 +601,13 @@ const FOOD_PROFILES = [
     maxGrams: 200,
   },
   {
-    match: ["biscotti gran cereali", "gran cereale", "gran cereali", "biscotti", "biscotto"],
+    match: [
+      "biscotti gran cereali",
+      "gran cereale",
+      "gran cereali",
+      "biscotti",
+      "biscotto",
+    ],
     p: 9.5,
     c: 64,
     f: 15.5,
@@ -707,7 +764,7 @@ const stripLeadingNoise = (str) =>
     .trim();
 
 const findFoodProfile = (text) => {
-  const lower = String(text || "").toLowerCase();
+  const lower = cleanTypos(text).toLowerCase();
   return (
     FOOD_PROFILES.find((fp) => fp.match.some((m) => lower.includes(m))) || null
   );
@@ -716,24 +773,26 @@ const findFoodProfile = (text) => {
 const canonicalFoodKey = (name) => {
   const prof = findFoodProfile(name);
   if (prof) return prof.match[0];
-  return stripLeadingNoise(name)
+  return stripLeadingNoise(cleanTypos(name))
     .toLowerCase()
     .replace(/[^a-zàèéìòù\s]/gi, "")
     .trim();
 };
 
 const parseIngredientEntry = (rawEntry, scaleFactor = 1) => {
-  const text = String(rawEntry || "").trim();
+  const text = cleanTypos(rawEntry);
   if (!text) return null;
 
   const lower = text.toLowerCase();
   const profileHit = findFoodProfile(lower);
 
-  // Cerca prima una quantità con unità di peso/volume esplicita (g, gr, kg, ml, l)
-  const weightMatch = text.match(/(\d+(?:[.,]\d+)?)\s*(kg|g|gr|grammi|ml|l)\b/i);
-  // Altrimenti cerca un numero iniziale o conteggio pezzi (es. "2 uova medie", "3 biscotti")
+  const weightMatch = text.match(
+    /(\d+(?:[.,]\d+)?)\s*(kg|g|gr|grammi|ml|l)\b/i
+  );
   const countMatch = !weightMatch
-    ? text.match(/(?:^|\s)(\d+(?:[.,]\d+)?)\s*(?:uov[ao]|biscott[oi]|barrett[ae]|fett[ae]|gallette?|pz|pezzi?)?\b/i)
+    ? text.match(
+        /(?:^|\s)(\d+(?:[.,]\d+)?)\s*(?:uov[ao]|biscott[oi]|barrett[ae]|fett[ae]|gallette?|pz|pezzi?)?\b/i
+      )
     : null;
 
   let grams = null;
@@ -761,8 +820,9 @@ const parseIngredientEntry = (rawEntry, scaleFactor = 1) => {
     .replace(/\s+\d+(?:[.,]\d+)?\s*$/i, "")
     .trim();
 
-  cleanedName =
-    stripLeadingNoise(cleanedName) || stripLeadingNoise(text) || text.trim();
+  cleanedName = cleanTypos(
+    stripLeadingNoise(cleanedName) || stripLeadingNoise(text) || text.trim()
+  );
 
   if (grams === null) {
     grams = profileHit ? profileHit.defaultGrams : 100;
@@ -833,10 +893,19 @@ const computeMealFromItems = (items = [], scaleFactor = 1) => {
 const normalizeMealTotals = (meal = {}) => {
   if (!meal || meal.libero) return meal;
 
-  if (Array.isArray(meal.items) && meal.items.length > 0 && !meal.eatOut) {
-    const calc = computeMealFromItems(meal.items, 1);
+  const cleanTitle = meal.title ? cleanTypos(meal.title) : meal.title;
+  const cleanRecipe = meal.recipe ? cleanTypos(meal.recipe) : meal.recipe;
+  const cleanItems = Array.isArray(meal.items)
+    ? meal.items.map((it) => cleanTypos(it))
+    : meal.items;
+
+  if (Array.isArray(cleanItems) && cleanItems.length > 0 && !meal.eatOut) {
+    const calc = computeMealFromItems(cleanItems, 1);
     return {
       ...meal,
+      title: cleanTitle,
+      recipe: cleanRecipe,
+      items: cleanItems,
       protein: calc.protein,
       carbs: calc.carbs,
       fats: calc.fats,
@@ -854,6 +923,9 @@ const normalizeMealTotals = (meal = {}) => {
 
   return {
     ...meal,
+    title: cleanTitle,
+    recipe: cleanRecipe,
+    items: cleanItems,
     protein,
     carbs,
     fats,
@@ -905,21 +977,13 @@ const MEAL_TEMPLATES = {
     {
       key: "spuntino_mattina",
       title: "Yogurt greco con frutta e mandorle",
-      items: [
-        "180 g yogurt greco 0%",
-        "130 g mela",
-        "12 g mandorle",
-      ],
+      items: ["180 g yogurt greco 0%", "130 g mela", "12 g mandorle"],
       recipe: "Mescola lo yogurt con la frutta a pezzi e aggiungi la frutta secca.",
     },
     {
       key: "spuntino_mattina",
       title: "Gallette di riso con fesa di tacchino e frutto",
-      items: [
-        "40 g gallette di riso",
-        "80 g fesa di tacchino",
-        "120 g mela",
-      ],
+      items: ["40 g gallette di riso", "80 g fesa di tacchino", "120 g mela"],
       recipe: "Componi le gallette con la fesa e abbina il frutto.",
     },
   ].map(normalizeMealTotals),
@@ -946,7 +1010,7 @@ const MEAL_TEMPLATES = {
         "12 g olio extravergine d'oliva",
       ],
       recipe:
-        "Cuoci la pasta al dente e condiscila con tonno, pomodori, rucola e olio EVO.",
+        "Cuoci la pasta al dente e condiscila con tonno, pomodorini, rucola e olio EVO.",
     },
     {
       key: "pranzo",
@@ -965,21 +1029,13 @@ const MEAL_TEMPLATES = {
     {
       key: "spuntino_pomeriggio",
       title: "Banana, fiocchi di latte e frutta secca",
-      items: [
-        "150 g fiocchi di latte",
-        "130 g banana",
-        "10 g noci",
-      ],
+      items: ["150 g fiocchi di latte", "130 g banana", "10 g noci"],
       recipe: "Servi i fiocchi di latte con la banana a fette e la frutta secca.",
     },
     {
       key: "spuntino_pomeriggio",
       title: "Pane integrale con crema d'arachidi e frutto",
-      items: [
-        "50 g pane integrale",
-        "15 g burro d'arachidi",
-        "150 g mela",
-      ],
+      items: ["50 g pane integrale", "15 g burro d'arachidi", "150 g mela"],
       recipe: "Spalma il burro d'arachidi sul pane e accompagna con la frutta.",
     },
   ].map(normalizeMealTotals),
@@ -1013,11 +1069,7 @@ const MEAL_TEMPLATES = {
     {
       key: "spuntino_prenanna",
       title: "Quark magro o yogurt greco con cacao",
-      items: [
-        "160 g quark",
-        "5 g cacao",
-        "8 g mandorle",
-      ],
+      items: ["160 g quark", "5 g cacao", "8 g mandorle"],
       recipe:
         "Mescola il quark o lo yogurt con il cacao amaro e aggiungi le mandorle.",
     },
@@ -1790,7 +1842,7 @@ export const api = {
                   ...m,
                   eatOut: true,
                   rebalanced: true,
-                  title: description || "Pasto fuori casa",
+                  title: cleanTypos(description) || "Pasto fuori casa",
                 }
               : m
           ),
@@ -1835,7 +1887,9 @@ export const api = {
         await pushCloudState(ctx, { plan: cleanPlan });
         return { data: { status: "ready", plan: cleanPlan } };
       }
-      const savedPlan = normalizePlanObj(readUserJson(ctx, "_plan") || defaultPlan);
+      const savedPlan = normalizePlanObj(
+        readUserJson(ctx, "_plan") || defaultPlan
+      );
       return { data: { status: "ready", plan: savedPlan } };
     }
 
