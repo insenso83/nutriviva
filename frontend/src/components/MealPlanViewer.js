@@ -13,7 +13,35 @@ const MACROS = [
 ];
 const LS_MEALS = "nv_meal_reminders";
 
-const mealName = (k) => MEALS.find((m) => m.key === k)?.name || k;
+const formatRawMealKey = (rawKey) => {
+  const clean = String(rawKey || "")
+    .replace(/_/g, " ")
+    .trim()
+    .toLowerCase();
+  if (!clean) return "";
+  return clean.charAt(0).toUpperCase() + clean.slice(1);
+};
+
+const mealName = (k) => {
+  const found = MEALS.find((m) => m.key === k || m.key === String(k || "").toLowerCase());
+  return found?.name || formatRawMealKey(k);
+};
+
+const humanizeMealMentions = (text) => {
+  if (!text) return text;
+  let out = String(text);
+  MEALS.forEach((m) => {
+    const upperKey = String(m.key || "").toUpperCase();
+    const lowerKey = String(m.key || "").toLowerCase();
+    if (upperKey) {
+      out = out.replace(new RegExp(`\\b${upperKey}\\b`, "g"), m.name);
+    }
+    if (lowerKey) {
+      out = out.replace(new RegExp(`\\b${lowerKey}\\b`, "gi"), m.name);
+    }
+  });
+  return out.replace(/\b[A-Z]+_[A-Z_]+\b/g, (match) => formatRawMealKey(match));
+};
 
 const getMealCalories = (meal) => {
   if (!meal || meal.libero) return 0;
@@ -166,7 +194,7 @@ function MealCard({
           {shown?.supplementNote && (
             <div className="mt-2 flex items-center gap-1.5 text-xs text-primary bg-secondary rounded-lg px-2.5 py-1.5">
               <FlaskConical className="w-3.5 h-3.5" />
-              {shown.supplementNote}
+              {humanizeMealMentions(shown.supplementNote)}
             </div>
           )}
           <div className="flex items-center gap-3 mt-3">
@@ -196,7 +224,7 @@ function MealCard({
             >
               ✨ Con i tuoi ingredienti
               {shown.added?.length ? ` · aggiunto: ${shown.added.join(", ")}` : ""}
-              {shown.note ? ` · ${shown.note}` : ""}
+              {shown.note ? ` · ${humanizeMealMentions(shown.note)}` : ""}
             </p>
           )}
           {shown?.custom && (shown.gaps?.length > 0 || shown.nextMealTip || shown.optional?.length > 0) && (
@@ -205,13 +233,19 @@ function MealCard({
               data-testid={`custom-gaps-${meal.key}`}
             >
               {shown.gaps?.length > 0 && (
-                <div className="text-destructive">⚠️ {shown.gaps.join(" · ")}</div>
+                <div className="text-destructive">
+                  ⚠️ {shown.gaps.map((g) => humanizeMealMentions(g)).join(" · ")}
+                </div>
               )}
               {shown.nextMealTip && (
-                <div className="text-primary">➡️ Pasto successivo: {shown.nextMealTip}</div>
+                <div className="text-primary">
+                  ➡️ Pasto successivo: {humanizeMealMentions(shown.nextMealTip)}
+                </div>
               )}
               {shown.optional?.length > 0 && (
-                <div className="text-muted-foreground">Facoltativi: {shown.optional.join(", ")}</div>
+                <div className="text-muted-foreground">
+                  Facoltativi: {shown.optional.map((o) => humanizeMealMentions(o)).join(", ")}
+                </div>
               )}
             </div>
           )}
